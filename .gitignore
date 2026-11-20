@@ -7,3 +7,4 @@ node_modules/
 # third-party code kept next to the project for reference; not part of this repo
 amber-terminal/
 rea-work/
+data/

@@ -6,7 +6,7 @@ Yahoo's quoteSummary/options endpoints need a session cookie + crumb, obtained a
 The screens below marked "ported from Amber" re-implement the data logic of Amber Terminal (MIT, (c) 2026 Lewis Jackson,
 https://part-timequant.com/bloomberg) in Python: Nasdaq's public JSON API (unofficial), NY Fed, Treasury and TreasuryDirect.
 """
-import atexit, csv, datetime as dt, email.utils, html, http.cookiejar, io, json, math, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import atexit, csv, datetime as dt, email.utils, gzip, html, http.cookiejar, io, json, math, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
@@ -27,7 +27,10 @@ def fetch(url, ttl=30, parse=json.loads, headers=None):
         return hit[1]
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", **(headers or {})})
     with urllib.request.urlopen(req, timeout=20) as r:
-        data = parse(r.read().decode())
+        body = r.read()
+        if r.headers.get("Content-Encoding") == "gzip":  # only sent when we ask for it (Digitraffic requires it)
+            body = gzip.decompress(body)
+        data = parse(body.decode())
     CACHE[url] = (time.time(), data)
     return data
 
@@ -904,6 +907,350 @@ def news(group, watch=None, symbol=None):
     return {"group": group, "items": items, "missed": [n for n, r in res if not r], "sources": sum(1 for _, r in res if r), "of": len(res)}
 
 
+# ---------- SHIP: live vessel positions (AIS) from Digitraffic, the Finnish Transport Infrastructure Agency ----------
+# Keyless open data; covers the Baltic Sea around Finland. Their terms ask clients to identify themselves.
+DT_HEADERS = {"Digitraffic-User": "ApexTerminal/0.1", "Accept-Encoding": "gzip"}
+NAV_STATUS = {0: "Under way (engine)", 1: "At anchor", 2: "Not under command", 3: "Restricted manoeuvrability", 4: "Constrained by draught",
+              5: "Moored", 6: "Aground", 7: "Engaged in fishing", 8: "Under way (sailing)", 14: "AIS-SART active", 15: "Not defined"}
+MID_FLAG = {  # first 3 digits of an MMSI -> flag state (common ones; others show as MID ###)
+    201: "Albania", 205: "Belgium", 209: "Cyprus", 210: "Cyprus", 211: "Germany", 212: "Cyprus", 215: "Malta", 218: "Germany", 219: "Denmark",
+    220: "Denmark", 224: "Spain", 225: "Spain", 226: "France", 227: "France", 228: "France", 229: "Malta", 230: "Finland", 231: "Faroe Is.",
+    232: "United Kingdom", 233: "United Kingdom", 234: "United Kingdom", 235: "United Kingdom", 236: "Gibraltar", 237: "Greece", 238: "Croatia",
+    239: "Greece", 240: "Greece", 241: "Greece", 244: "Netherlands", 245: "Netherlands", 246: "Netherlands", 247: "Italy", 248: "Malta",
+    249: "Malta", 250: "Ireland", 251: "Iceland", 255: "Portugal (Madeira)", 256: "Malta", 257: "Norway", 258: "Norway", 259: "Norway",
+    261: "Poland", 263: "Portugal", 265: "Sweden", 266: "Sweden", 271: "Turkey", 272: "Ukraine", 273: "Russia", 275: "Latvia", 276: "Estonia",
+    277: "Lithuania", 304: "Antigua & Barbuda", 305: "Antigua & Barbuda", 308: "Bahamas", 309: "Bahamas", 311: "Bahamas", 314: "Barbados",
+    316: "Canada", 338: "United States", 341: "St Kitts & Nevis", 351: "Panama", 352: "Panama", 353: "Panama", 354: "Panama", 355: "Panama",
+    356: "Panama", 357: "Panama", 366: "United States", 367: "United States", 368: "United States", 369: "United States", 370: "Panama",
+    371: "Panama", 372: "Panama", 373: "Panama", 374: "Panama", 375: "St Vincent", 376: "St Vincent", 377: "St Vincent", 403: "Saudi Arabia",
+    412: "China", 413: "China", 414: "China", 419: "India", 422: "Iran", 431: "Japan", 440: "South Korea", 441: "South Korea", 470: "UAE",
+    477: "Hong Kong", 518: "Cook Is.", 533: "Malaysia", 538: "Marshall Is.", 548: "Philippines", 563: "Singapore", 564: "Singapore",
+    565: "Singapore", 566: "Singapore", 572: "Tuvalu", 577: "Vanuatu", 620: "Comoros", 626: "Gabon", 636: "Liberia", 637: "Liberia",
+    667: "Sierra Leone", 671: "Togo", 677: "Tanzania"}
+
+
+def ship_category(code):
+    """AIS ship-type code -> the groups a trader filters by."""
+    if code is None:
+        return "Other"
+    if 80 <= code <= 89: return "Tanker"
+    if 70 <= code <= 79: return "Cargo"
+    if 60 <= code <= 69: return "Passenger"
+    if code == 30: return "Fishing"
+    if code in (31, 32, 52): return "Tug"
+    if 50 <= code <= 59: return "Service"
+    if 40 <= code <= 49: return "High speed"
+    if code in (36, 37): return "Pleasure"
+    if code == 35: return "Military"
+    return "Other"
+
+
+def decode_eta(v):
+    """Digitraffic packs ETA as bits month(19-16) day(15-11) hour(10-6) minute(5-0), UTC; zero/out-of-range = not available."""
+    if not v:
+        return None
+    month, day, hour, minute = (v >> 16) & 15, (v >> 11) & 31, (v >> 6) & 31, v & 63
+    if not (1 <= month <= 12 and 1 <= day <= 31 and hour <= 23 and minute <= 59):
+        return None
+    return f"{month:02d}-{day:02d} {hour:02d}:{minute:02d} UTC"
+
+
+def merge_vessels(locations, meta, now):
+    info = {v.get("mmsi"): v for v in meta if isinstance(v, dict)}
+    out = []
+    for f in locations.get("features", []):
+        p, g = f.get("properties") or {}, f.get("geometry") or {}
+        coords = g.get("coordinates") or []
+        if len(coords) < 2 or p.get("mmsi") is None:
+            continue
+        lon, lat = coords[0], coords[1]
+        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            continue
+        v, mmsi = info.get(p["mmsi"], {}), p["mmsi"]
+        code = v.get("shipType")
+        ref = [v.get(k) for k in ("referencePointA", "referencePointB", "referencePointC", "referencePointD")]
+        ts = p.get("timestampExternal")
+        out.append({
+            "mmsi": mmsi, "name": (v.get("name") or "").strip() or None, "imo": v.get("imo") or None, "callsign": (v.get("callSign") or "").strip() or None,
+            "lat": lat, "lon": lon,
+            "sog": None if p.get("sog") in (None, 102.3) else p["sog"],          # 102.3 = speed not available
+            "cog": None if p.get("cog") in (None, 360) else p["cog"],            # 360 = course not available
+            "heading": None if p.get("heading") in (None, 511) else p["heading"],  # 511 = heading not available
+            "nav": NAV_STATUS.get(p.get("navStat")), "type": code, "category": ship_category(code),
+            "flag": MID_FLAG.get(mmsi // 1000000, f"MID {mmsi // 1000000}") if 100000000 <= mmsi <= 999999999 else None,
+            "destination": (v.get("destination") or "").strip() or None, "eta": decode_eta(v.get("eta")),
+            "draught": v["draught"] / 10 if v.get("draught") else None,          # AIS sends 1/10 m
+            "length": ref[0] + ref[1] if None not in ref[:2] and ref[0] + ref[1] > 0 else None,
+            "beam": ref[2] + ref[3] if None not in ref[2:] and ref[2] + ref[3] > 0 else None,
+            "age": round(now - ts / 1000) if ts else None})
+    return out
+
+
+AIS = bool(os.environ.get("AISSTREAM_API_KEY"))  # the key lives only in the environment; the relay process is the only thing that uses it
+AIS_RELAY = "http://127.0.0.1:8767"
+VESSEL_LIMIT = 20000  # the map draws this many at once; the relay keeps far more
+BBOX_RE = re.compile(r"^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$")
+
+
+def normalize_ais(r, now):
+    """One vessel from ais-relay.mjs (raw AIS codes) -> the same shape merge_vessels() produces."""
+    e, mmsi = r.get("eta"), r["mmsi"]
+    eta = f"{e['month']:02d}-{e['day']:02d} {e.get('hour', 0):02d}:{e.get('minute', 0):02d} UTC" if e and e.get("hour", 99) <= 23 and e.get("minute", 99) <= 59 else None
+    return {"mmsi": mmsi, "name": r.get("name"), "imo": r.get("imo"), "callsign": r.get("callsign"), "lat": r["lat"], "lon": r["lon"],
+            "sog": r.get("sog"), "cog": r.get("cog"), "heading": r.get("heading"), "nav": NAV_STATUS.get(r.get("navStat")),
+            "type": r.get("type"), "category": ship_category(r.get("type")),
+            "flag": MID_FLAG.get(mmsi // 1000000, f"MID {mmsi // 1000000}") if 100000000 <= mmsi <= 999999999 else None,
+            "destination": r.get("destination"), "eta": eta, "draught": r.get("draught"), "length": r.get("length"), "beam": r.get("beam"),
+            "age": round(now - r["ts"] / 1000) if r.get("ts") else None}
+
+
+def combine_vessels(*sources):
+    """Same MMSI in several feeds: keep the freshest position, fill any missing detail from the others."""
+    out = {}
+    for rows in sources:
+        for v in rows:
+            old = out.get(v["mmsi"])
+            if old is None:
+                out[v["mmsi"]] = dict(v)
+                continue
+            new, stale = (v, old) if (v["age"] if v["age"] is not None else 1e12) < (old["age"] if old["age"] is not None else 1e12) else (old, v)
+            out[v["mmsi"]] = {**new, **{k: stale[k] for k in new if new[k] is None and stale.get(k) is not None}}
+    return list(out.values())
+
+
+def vessel_matches(v, bbox, q):
+    if q:
+        return any(x is not None and q in str(x).lower() for x in (v["name"], v["mmsi"], v["imo"], v["callsign"], v["destination"]))  # search ignores the map window
+    return not bbox or (bbox[0] <= v["lon"] <= bbox[2] and bbox[1] <= v["lat"] <= bbox[3])
+
+
+def global_vessels(bbox, q):
+    """(rows, info) from the AISStream relay, or (None, reason) when it isn't running or has nothing yet."""
+    if not AIS:
+        return None, None
+    try:
+        params = urllib.parse.urlencode({k: v for k, v in (("bbox", ",".join(map(str, bbox)) if bbox else ""), ("q", q or "")) if v})
+        with urllib.request.urlopen(f"{AIS_RELAY}/vessels?{params}", timeout=5) as r:
+            d = json.load(r)
+    except Exception:
+        return None, "The global AIS relay isn't reachable yet; it may still be starting"
+    st = d.get("state") or {}
+    rows = [normalize_ais(v, time.time()) for v in d.get("vessels", [])]
+    return rows, {"total": d.get("total", 0), "error": st.get("error"), "receiving": st.get("receiving"), "connected": st.get("connected")}
+
+
+def vessels(bbox=None, q=None):
+    q = (q or "").strip().lower()[:60] or None
+    with ThreadPoolExecutor(3) as ex:
+        loc_f = ex.submit(fetch, "https://meri.digitraffic.fi/api/ais/v1/locations", 30, json.loads, DT_HEADERS)
+        meta_f = ex.submit(fetch, "https://meri.digitraffic.fi/api/ais/v1/vessels", 600, json.loads, DT_HEADERS)
+        glob_f = ex.submit(global_vessels, bbox, q)
+        try:
+            baltic = merge_vessels(loc_f.result(), meta_f.result() if not meta_f.exception() else [], time.time())
+        except Exception:
+            baltic = []
+        grows, ginfo = glob_f.result()
+    rows = combine_vessels([v for v in baltic if vessel_matches(v, bbox, q)], grows or [], [v for v in vapi_rows() if vessel_matches(v, bbox, q)])
+    total_match = len(rows)
+    rows.sort(key=lambda v: v["age"] if v["age"] is not None else 1e12)  # freshest first, so truncation drops the stalest
+    cap = 500 if q else VESSEL_LIMIT
+    rows = rows[:cap]
+    ages = sorted(r["age"] for r in rows if r["age"] is not None)
+    live = AIS and isinstance(ginfo, dict) and ginfo.get("receiving")
+    rows = [{k: x for k, x in v.items() if x is not None} for v in rows]  # drop empty fields: smaller payload, same meaning
+    src = "AISStream (global, via relay) + Digitraffic (Baltic)" if live else "Digitraffic AIS (Baltic Sea)"
+    return {"source": src + (" + VesselAPI (Hormuz watch)" if VESSELAPI else ""), "mode": "global" if live else "baltic",
+            "globalError": (ginfo.get("error") or (None if ginfo.get("receiving") else "connecting to AISStream (the first connection takes about 30 seconds)")) if isinstance(ginfo, dict) else ginfo,
+            "tracked": (ginfo or {}).get("total") if isinstance(ginfo, dict) else None, "matches": total_match, "count": len(rows), "truncated": total_match > len(rows),
+            "medianAge": ages[len(ages) // 2] if ages else None, "vessels": rows}
+
+
+# ---------- Hormuz watch: VesselAPI area query on a budget (free tier: 150 calls a month, terrestrial AIS only) ----------
+VESSELAPI = bool(os.environ.get("VESSELAPI_KEY"))  # key read from the environment at call time; only ever sent to api.vesselapi.com
+VAPI_BASE = "https://api.vesselapi.com/v1"
+VAPI_TILE = (55.0, 25.5, 57.5, 27.0)   # lonLeft, latBottom, lonRight, latTop over the strait: |dLat| + |dLon| = 4.0, the API's maximum
+VAPI_BUDGET = 140                       # calls per UTC month, under the free 150 so a few manual checks still fit
+VAPI_EVERY = 6 * 3600                   # 4 polls a day = ~120 calls a month, leaving room for an extra page now and then
+VAPI_MAX_PAGES = 3                      # 50 ships a page
+VAPI_STATE = HERE / "data" / "vesselapi-hormuz.json"  # last results + the call counter, so restarts can't overspend
+VAPI_LOCK = threading.Lock()
+
+
+def vapi_load(path=None):
+    try:
+        return json.loads((path or VAPI_STATE).read_text())
+    except Exception:
+        return {}
+
+
+def vapi_save(st, path=None):
+    path = path or VAPI_STATE
+    path.parent.mkdir(exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st))
+    tmp.replace(path)  # atomic: a crash can't leave a half-written counter
+
+
+def vapi_get(path, params):
+    req = urllib.request.Request(f"{VAPI_BASE}{path}?{urllib.parse.urlencode(params)}",
+                                 headers={"Authorization": "Bearer " + os.environ.get("VESSELAPI_KEY", ""), "Accept": "application/json", "User-Agent": "ApexTerminal/0.1"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def vapi_poll(now=None, path=None, getter=None):
+    """One watch cycle. Every request counts against the month's budget, even a failed one. Returns the saved state."""
+    getter = getter or vapi_get
+    with VAPI_LOCK:
+        st, now = vapi_load(path), now or time.time()
+        month = time.strftime("%Y-%m", time.gmtime(now))
+        if st.get("month") != month:
+            st.update(month=month, calls=0)
+        if st.get("lastPoll") and now - st["lastPoll"] < VAPI_EVERY - 60:
+            return st  # too soon
+        stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        params = {"filter.lonLeft": VAPI_TILE[0], "filter.latBottom": VAPI_TILE[1], "filter.lonRight": VAPI_TILE[2], "filter.latTop": VAPI_TILE[3],
+                  "time.from": stamp(now - 4 * 3600), "time.to": stamp(now), "pagination.limit": 50}
+        rows, token, pages, err = [], None, 0, None
+        while pages < VAPI_MAX_PAGES and st["calls"] < VAPI_BUDGET:
+            q = dict(params, **({"pagination.nextToken": token} if token else {}))
+            st["calls"] += 1
+            pages += 1
+            try:
+                d = getter("/location/vessels/bounding-box", q)
+            except Exception as e:
+                err = str(e)[:200]  # e.g. "HTTP Error 401: Unauthorized"; the key is in a header, never in this text
+                break
+            rows += d.get("vessels") or []
+            token = d.get("nextToken")
+            if not token:
+                break
+        if pages:
+            st.update(lastPoll=now, lastError=err, pages=pages)
+            if rows or not err:
+                st["vessels"] = rows
+        st["budgetLeft"] = VAPI_BUDGET - st["calls"]
+        vapi_save(st, path)
+        return st
+
+
+def normalize_vapi(rows, now):
+    """VesselAPI positions -> our vessel shape, newest report per ship, glitches dropped. No ship type in this feed."""
+    best = {}
+    for p in rows or []:
+        mmsi, lat, lon = p.get("mmsi"), p.get("latitude"), p.get("longitude")
+        if not isinstance(mmsi, int) or lat is None or lon is None or p.get("suspected_glitch"):
+            continue
+        try:
+            t = dt.datetime.fromisoformat(str(p.get("timestamp")).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            t = None
+        if mmsi in best and (best[mmsi][0] or 0) >= (t or 0):
+            continue
+        sog = p.get("sog")
+        best[mmsi] = (t, {"mmsi": mmsi, "name": (p.get("vessel_name") or "").strip() or None, "imo": p.get("imo") or None, "callsign": None,
+                          "lat": lat, "lon": lon, "sog": None if sog is None or sog >= 102.3 else sog, "cog": p.get("cog"), "heading": p.get("heading"),
+                          "nav": NAV_STATUS.get(p.get("nav_status")), "type": None, "category": "Other",
+                          "flag": MID_FLAG.get(mmsi // 1000000, f"MID {mmsi // 1000000}") if 100000000 <= mmsi <= 999999999 else None,
+                          "destination": None, "eta": None, "draught": None, "length": None, "beam": None, "age": round(now - t) if t else None})
+    return [v for _, v in best.values()]
+
+
+def vapi_rows():
+    if not VESSELAPI:
+        return []
+    return [v for v in normalize_vapi(vapi_load().get("vessels"), time.time()) if v["age"] is None or v["age"] <= 24 * 3600]
+
+
+def vapi_loop():
+    while True:
+        try:
+            vapi_poll()
+        except Exception as e:
+            print("Hormuz watch error:", str(e)[:200])
+        time.sleep(600)  # wakes every 10 min; vapi_poll itself only spends a call every 6 h
+
+
+def vapi_status():
+    st = vapi_load() if VESSELAPI else {}
+    return {"enabled": VESSELAPI, "lastPoll": st.get("lastPoll"), "count": len(normalize_vapi(st.get("vessels"), time.time())),
+            "callsThisMonth": st.get("calls", 0) if st.get("month") == time.strftime("%Y-%m", time.gmtime()) else 0,
+            "budget": VAPI_BUDGET, "lastError": st.get("lastError"), "tile": VAPI_TILE}
+
+
+# ---------- MEAST: Strait of Hormuz traffic indicators (WTO x AXSMarine, public daily CSVs) + live-AIS coverage by region ----------
+HORMUZ_BASE = "https://wtomais.blob.core.windows.net/strait-of-hormuz-tracker/"
+HORMUZ_SERIES = [  # file names are the publisher's own (including the "curde" typo)
+    ("crude", "Crude oil, outbound", "voy_intake_index_curde_oil_export.csv"),
+    ("lng", "LNG, outbound", "voy_intake_index_lng_export.csv"),
+    ("fertilizer", "Fertilizer products, outbound", "voy_intake_index_fertilizer_export.csv"),
+    ("agri", "Agricultural products, inbound", "voy_intake_index_agricultural_product_import.csv")]
+
+
+def parse_hormuz_csv(text):
+    """[(YYYY-MM-DD, float)] from a 2-column CSV whose first column name varies (load date / discharge date); junk rows are skipped."""
+    out = []
+    for r in csv.reader(io.StringIO(text)):
+        if len(r) >= 2 and re.match(r"^\d{4}-\d{2}-\d{2}$", r[0].strip()):
+            try:
+                v = float(r[1])
+            except ValueError:
+                continue
+            if math.isfinite(v):
+                out.append((r[0].strip(), v))
+    return sorted(out)
+
+
+def series_stats(points, today):
+    """Windows over COMPLETED days only: today's row is partial. The index is scaled so the 2025 average is 100 (checked: it computes to exactly 100)."""
+    done = [v for d, v in points if d < today]
+    mean = lambda xs: sum(xs) / len(xs) if xs else None
+    y25 = [v for d, v in points if d.startswith("2025")]
+    avg7, prev7, avg30, base = mean(done[-7:]), mean(done[-14:-7]), mean(done[-30:]), mean(y25)
+    last_done = max((d for d, _ in points if d < today), default=None)
+    return {"avg7": avg7, "prev7": prev7, "avg30": avg30, "avg2025": base, "pctOf2025": avg7 / base * 100 if avg7 is not None and base else None,
+            "lastCompleteDay": last_done, "partialDay": next((d for d, _ in points if d == today), None)}
+
+
+def hormuz():
+    today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    def one(item):
+        key, title, f = item
+        try:
+            pts = parse_hormuz_csv(fetch(HORMUZ_BASE + f, 3600, parse=str))
+        except Exception as e:
+            return {"key": key, "title": title, "error": str(e)}
+        if not pts:
+            return {"key": key, "title": title, "error": "no data rows"}
+        return {"key": key, "title": title, "dates": [d for d, _ in pts], "values": [round(v, 2) for _, v in pts], "stats": series_stats(pts, today)}
+    with ThreadPoolExecutor(4) as ex:
+        series = list(ex.map(one, HORMUZ_SERIES))
+    if all("error" in x for x in series):
+        raise ValueError("The WTO/AXSMarine data files didn't answer; try again in a minute")
+    return {"series": series, "today": today, "source": "WTO and AXSMarine (Signal Group), Strait of Hormuz Trade Tracker, updated daily"}
+
+
+COVERAGE_REGIONS = [  # [minLon, minLat, maxLon, maxLat]
+    ("Persian Gulf & Hormuz", [48, 22, 60, 31]), ("Gulf of Oman", [57, 22, 63, 26]), ("Red Sea", [32, 12, 44, 28]), ("Bab el-Mandeb", [42, 11, 45.5, 14]),
+    ("Suez Canal & Gulf of Suez", [30, 29, 35, 32]), ("Arabian Sea", [58, 8, 76, 25]), ("Eastern Mediterranean", [33, 30, 37, 37]),
+    ("East China coast", [118, 22, 124, 38]), ("Singapore Strait", [103, 1, 105, 2]), ("Panama Canal", [-80, 5, -77, 10])]
+
+
+def coverage_level(n):
+    return "very low" if n < 10 else "low" if n < 40 else "ok"
+
+
+def coverage():
+    """How many ships the live feeds are hearing in each regional box, and whether that is enough to trust an empty-looking map."""
+    d = vessels(None, None)
+    rows, mode = d["vessels"], d["mode"]
+    out = []
+    for name, b in COVERAGE_REGIONS:
+        n = sum(1 for v in rows if b[0] <= v["lon"] <= b[2] and b[1] <= v["lat"] <= b[3])
+        out.append({"name": name, "bbox": b, "count": n, "level": coverage_level(n) if mode == "global" else "no feed"})  # without the worldwide feed, "thin" would be a misleading word
+    return {"mode": mode, "regions": out, "watch": vapi_status()}
+
+
 def route(path, qs):
     arg = lambda k, default="": qs.get(k, [default])[0]
     if path == "/api/chart":
@@ -953,8 +1300,15 @@ def route(path, qs):
         return cal()
     if path == "/api/news":
         return news(arg("group"), arg("watch"), arg("symbol"))
+    if path == "/api/hormuz":
+        return hormuz()
+    if path == "/api/coverage":
+        return coverage()
+    if path == "/api/vessels":
+        bb = arg("bbox")
+        return vessels([float(x) for x in bb.split(",")] if bb and BBOX_RE.match(bb) else None, arg("q"))
     if path == "/api/config":
-        return {"alpaca": ALPACA}
+        return {"alpaca": ALPACA, "ais": AIS, "vesselapi": VESSELAPI}
     if path == "/api/des":
         return describe(arg("symbol"))
     if path == "/api/movers":
@@ -980,8 +1334,14 @@ def api_response(raw_path):
 
 class H(BaseHTTPRequestHandler):
     def reply(self, code, body, ctype="application/json"):
+        enc = False
+        if code == 200 and ctype == "application/json" and len(body) > 2048 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            body, enc = gzip.compress(body, 6), True  # big vessel lists: the browser unpacks it for free
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if enc:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
@@ -991,6 +1351,10 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, (HERE / "public" / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/pricing.js":
             return self.reply(200, (HERE / "public" / "pricing.js").read_bytes(), "text/javascript; charset=utf-8")
+        name = Path(path).name  # icons only: path must be exactly /<file> so nothing outside public/ can be reached
+        kind = {".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}.get(Path(name).suffix)
+        if kind and path == "/" + name and (HERE / "public" / name).is_file():
+            return self.reply(200, (HERE / "public" / name).read_bytes(), kind)
         code, body = api_response(self.path)
         self.reply(code, body)
 
@@ -1096,11 +1460,85 @@ if __name__ == "__main__":
     assert mentions("Advanced Micro Devices surges", "AMD", "Advanced Micro Devices, Inc.") and not mentions("Advanced materials rally", "AMD", "Advanced Micro Devices, Inc.")
     assert not mentions("Armed forces rally", "ARM", "Arm Holdings plc") and not mentions("Wall Street harmless", "ARM", "Arm Holdings plc")  # tickers match whole words only
     assert mentions("Arm Holdings jumps", "ARM", "Arm Holdings plc") and not mentions("Apple pie recipe contest", "AAPL", "") 
-    if ALPACA:  # the relay inherits our environment; it is the only process that sees the keys
-        relay = subprocess.Popen(["node", str(HERE / "alpaca-relay.mjs")])
-        atexit.register(relay.terminate)
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so a plain `kill` also runs atexit
+    assert decode_eta(760832) == "11-19 16:00 UTC" and decode_eta(0) is None and decode_eta(1596) is None, decode_eta(760832)  # 1596: month 0
+    assert ship_category(84) == "Tanker" and ship_category(70) == "Cargo" and ship_category(52) == "Tug" and ship_category(51) == "Service" and ship_category(None) == "Other"
+    mv = merge_vessels({"features": [
+        {"geometry": {"coordinates": [24.9, 60.1]}, "properties": {"mmsi": 230123456, "sog": 12.3, "cog": 360, "heading": 511, "navStat": 0, "timestampExternal": 1000_000}},
+        {"geometry": {"coordinates": [999, 60.1]}, "properties": {"mmsi": 230000001}},          # bad coordinates: dropped
+        {"geometry": {"coordinates": [24.0, 59.0]}, "properties": {"mmsi": 123}}]},              # short MMSI: no flag
+        [{"mmsi": 230123456, "name": " NORDIC STAR ", "shipType": 81, "draught": 92, "eta": 760832, "referencePointA": 150, "referencePointB": 30, "referencePointC": 15, "referencePointD": 15}], 1010)
+    a = mv[0]
+    assert len(mv) == 2 and a["name"] == "NORDIC STAR" and a["category"] == "Tanker" and a["flag"] == "Finland" and a["draught"] == 9.2, a
+    assert a["cog"] is None and a["heading"] is None and a["sog"] == 12.3 and a["length"] == 180 and a["beam"] == 30 and a["age"] == 10, a
+    assert mv[1]["flag"] is None and mv[1]["category"] == "Other" and mv[1]["name"] is None
+    # ---- global vessel feed: normalizing relay rows, merging feeds, queries ----
+    rv = normalize_ais({"mmsi": 636017845, "lat": 26.5, "lon": 56.2, "sog": 12.5, "cog": 73, "heading": None, "navStat": 0, "type": 81, "name": "AQUADISIAC", "destination": "FUJAIRAH",
+                        "eta": {"month": 11, "day": 21, "hour": 21, "minute": 0}, "ts": 1_000_000, "draught": 7.2, "length": 183, "beam": 32}, 1030)
+    assert rv["category"] == "Tanker" and rv["flag"] == "Liberia" and rv["eta"] == "11-21 21:00 UTC" and rv["age"] == 30 and rv["nav"] == "Under way (engine)", rv
+    assert normalize_ais({"mmsi": 1, "lat": 0, "lon": 0, "eta": {"month": 2, "day": 3, "hour": 24, "minute": 0}}, 0)["eta"] is None  # AIS hour 24 = not available
+    old = {"mmsi": 5, "name": None, "imo": 9, "age": 900, "lat": 1.0, "lon": 1.0, "destination": "OLD PORT"}
+    new = {"mmsi": 5, "name": "NEWNAME", "imo": None, "age": 30, "lat": 2.0, "lon": 2.0, "destination": None}
+    cm = combine_vessels([old], [new, {"mmsi": 6, "age": None, "lat": 0, "lon": 0}])
+    c5 = next(x for x in cm if x["mmsi"] == 5)
+    assert len(cm) == 2 and c5["lat"] == 2.0 and c5["name"] == "NEWNAME" and c5["imo"] == 9 and c5["destination"] == "OLD PORT", c5  # freshest position, gaps filled from the older record
+    bx = {"mmsi": 7, "name": "Nordic Star", "imo": 9706906, "callsign": None, "destination": "ROTTERDAM", "lat": 60.0, "lon": 25.0}
+    assert vessel_matches(bx, [24, 59, 26, 61], None) and not vessel_matches(bx, [0, 0, 10, 10], None) and vessel_matches(bx, None, None)
+    # ---- Hormuz watch: budget, pacing, pagination, failures, normalization ----
+    assert abs(VAPI_TILE[2] - VAPI_TILE[0]) + abs(VAPI_TILE[3] - VAPI_TILE[1]) <= 4  # the API rejects bigger boxes
+    import tempfile
+    tmpf = Path(tempfile.mkdtemp()) / "data" / "watch.json"
+    calls = []
+    def fake(path_, q):
+        calls.append(q.get("pagination.nextToken"))
+        if len(calls) == 1:
+            return {"vessels": [{"mmsi": 470000001, "latitude": 26.5, "longitude": 56.3, "sog": 11.0, "timestamp": "2026-11-20T10:00:00Z"}], "nextToken": "p2"}
+        return {"vessels": [{"mmsi": 470000001, "latitude": 26.6, "longitude": 56.4, "sog": 12.0, "timestamp": "2026-11-20T11:00:00Z"},
+                            {"mmsi": 422000002, "latitude": 26.0, "longitude": 56.0, "suspected_glitch": True, "timestamp": "2026-11-20T11:00:00Z"}]}
+    t0 = 1795176000.0  # 2026-11-20
+    st = vapi_poll(t0, tmpf, fake)
+    assert calls == [None, "p2"] and st["calls"] == 2 and st["budgetLeft"] == VAPI_BUDGET - 2 and len(st["vessels"]) == 3, st  # followed one nextToken
+    assert vapi_poll(t0 + 3600, tmpf, fake)["calls"] == 2 and len(calls) == 2  # an hour later: too soon, no call spent
+    nv = normalize_vapi(st["vessels"], dt.datetime(2026, 11, 20, 12, tzinfo=dt.timezone.utc).timestamp())
+    assert len(nv) == 1 and nv[0]["lat"] == 26.6 and nv[0]["age"] == 3600 and nv[0]["flag"] == "UAE", nv  # newest report kept, glitch dropped
+    def broken(path_, q):
+        raise urllib.error.HTTPError("u", 401, "Unauthorized", None, None)
+    st = vapi_poll(t0 + VAPI_EVERY, tmpf, broken)
+    assert st["calls"] == 3 and "401" in st["lastError"] and len(st["vessels"]) == 3, st  # a failed call still counts; old results kept
+    vapi_save({"month": "2026-11", "calls": VAPI_BUDGET, "lastPoll": t0}, tmpf)
+    assert vapi_poll(t0 + 2 * VAPI_EVERY, tmpf, fake)["calls"] == VAPI_BUDGET and len(calls) == 2  # budget spent: nothing more this month
+    st = vapi_poll(dt.datetime(2026, 12, 1, 1, tzinfo=dt.timezone.utc).timestamp(), tmpf, lambda *a: {"vessels": []})
+    assert st["month"] == "2026-12" and st["calls"] == 1, st  # new month: counter resets
+    # ---- Hormuz indicators and coverage levels ----
+    pts = parse_hormuz_csv("voy_load_date,voy_intake_index\n2025-01-01,100\n2025-01-02,100\nbad,row\n2025-01-03,notanumber\n2026-01-01,50\n2026-01-02,60\n2026-01-03,70\n2026-01-04,80\n2026-01-05,90\n2026-01-06,100\n2026-01-07,110\n2026-01-08,120\n2026-01-09,130\n2026-01-10,0\n")
+    assert len(pts) == 12 and pts[0][0] == "2025-01-01" and ("2026-01-10", 0.0) in pts, pts  # junk rows dropped, order kept
+    assert parse_hormuz_csv("voy_disch_date,voy_intake_index\n2025-01-01,5\n") == [("2025-01-01", 5.0)]  # the agri file names its first column differently
+    st = series_stats(pts, "2026-01-10")  # the 10th is today: partial, so excluded from the windows
+    assert st["avg7"] == 100.0 and st["prev7"] == 77.5 and st["avg2025"] == 100.0 and st["pctOf2025"] == 100.0, st
+    assert st["lastCompleteDay"] == "2026-01-09" and st["partialDay"] == "2026-01-10", st
+    assert series_stats([("2026-01-01", 5.0)], "2026-01-01")["avg7"] is None  # nothing complete yet: no invented numbers
+    assert [coverage_level(n) for n in (0, 9, 10, 39, 40, 500)] == ["very low", "very low", "low", "low", "ok", "ok"]
+    assert len(COVERAGE_REGIONS) == 10 and all(b[0] < b[2] and b[1] < b[3] for _, b in COVERAGE_REGIONS)
+    # item 4: compact payload and gzip
+    compact = {k: x for k, x in {"mmsi": 1, "lat": 1.0, "name": None, "sog": None}.items() if x is not None}
+    assert compact == {"mmsi": 1, "lat": 1.0}
+    assert vessel_matches(bx, [0, 0, 10, 10], "rotter") and vessel_matches(bx, None, "9706906") and not vessel_matches(bx, None, "nomatch")  # search ignores the window
+    assert BBOX_RE.match("-180,-85.5,180,85") and not BBOX_RE.match("1,2,3") and not BBOX_RE.match("a,b,c,d") and not BBOX_RE.match("1,2,3,4;drop")
+    relays = []  # each relay inherits our environment; it is the only process that sees its key
+    if ALPACA:
+        relays.append(subprocess.Popen(["node", str(HERE / "alpaca-relay.mjs")]))
     else:
         print("Alpaca off: set APCA_API_KEY_ID and APCA_API_SECRET_KEY to enable IEX real-time stocks")
-    print("http://127.0.0.1:8765")
-    ThreadingHTTPServer(("127.0.0.1", 8765), H).serve_forever()
+    if AIS:
+        relays.append(subprocess.Popen(["node", str(HERE / "ais-relay.mjs")]))
+    else:
+        print("Global ships off: set AISSTREAM_API_KEY to add worldwide vessel tracking (Baltic only without it)")
+    if VESSELAPI:
+        threading.Thread(target=vapi_loop, daemon=True).start()
+    else:
+        print("Hormuz watch off: set VESSELAPI_KEY to poll the Strait of Hormuz on VesselAPI's free tier")
+    if relays:
+        atexit.register(lambda: [r.terminate() for r in relays])
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so a plain `kill` also runs atexit
+    port = int(os.environ.get("PORT", "8765"))  # PORT lets a second copy run side by side (testing)
+    print(f"http://127.0.0.1:{port}")
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

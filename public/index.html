@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Apex Terminal</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#000;--fg:#ffb000;--dim:#8a6200;--line:#2a2000;--up:#2ecc71;--dn:#ff5c5c;--key:#0b2a66;--keyfg:#fff}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -47,6 +54,28 @@ svg{width:100%;height:90px}svg.spark{width:120px;height:24px;vertical-align:midd
 #eqs-form select,#eqs-form input{font-size:12px}#eqs-form select{background:#120d00;color:var(--fg);border:1px solid var(--dim);padding:5px;font:inherit;max-width:150px}
 .nl{display:grid;grid-template-columns:44px 96px 1fr;gap:8px;padding:2px 0;border-bottom:1px dotted var(--line)}.nl .src{color:var(--dim)}.fresh{color:#000;background:var(--fg);padding:0 3px;font-size:10px;margin-left:4px}
 .nrow{font-size:12px;margin-bottom:7px;line-height:1.35}.nrow a{color:var(--fg);text-decoration:none}.nrow a:hover{text-decoration:underline}
+#wl-list{list-style:none;margin:6px 0;padding:0}#wl-list li{display:flex;gap:6px;align-items:center;padding:2px 0;border-bottom:1px dotted var(--line);cursor:grab}
+#wl-list li.over{border-top:2px solid var(--fg)}#wl-list li.drag{opacity:.4}#wl-list .grip{color:var(--dim)}#wl-list .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:11px}
+#wl-list button{padding:0 6px;font-size:11px}#wl-list button:disabled{opacity:.25;cursor:default}#wl-add input{width:150px}#wl-note{min-height:1.4em;font-size:12px}
+h2 button{font-size:11px;padding:0 6px;margin-left:6px;vertical-align:middle}
+main.full{grid-template-columns:1fr}main.full>section:not(#center){display:none}
+#SHIP{display:grid;grid-template-rows:auto 1fr;gap:6px;height:calc(100vh - 175px);min-height:460px}
+#ship-bar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12px}#ship-bar label{display:flex;gap:4px;align-items:center;color:var(--dim)}
+#ship-q{width:230px}#ship-goto{background:#120d00;color:var(--fg);border:1px solid var(--dim);padding:4px;font:inherit;max-width:150px}.chip{border:1px solid var(--line);padding:1px 7px;font-size:11px}.chip.off{opacity:.35}.chip i{display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:2px}
+#ship-main{display:grid;grid-template-columns:1fr 340px;gap:6px;min-height:0}
+#shipmap{background:#05080d;min-height:300px;border:1px solid var(--line);position:relative}
+#ship-side{display:grid;grid-template-rows:auto 1fr;gap:6px;min-height:0}#ship-detail{border:1px solid var(--line);padding:8px;font-size:12px}
+#ship-detail h3{margin:0 0 6px;display:flex;align-items:center;gap:6px}#ship-detail h3 i{width:10px;height:10px;border-radius:2px;display:inline-block}
+#ship-side>table{display:block;overflow:auto;font-size:12px;border:1px solid var(--line)}#ship-list tr.sel{background:#2a2000}
+.leaflet-container{background:#05080d;font:inherit}.leaflet-control-attribution{background:rgba(0,0,0,.7)!important;color:#8a6200!important}.leaflet-control-attribution a{color:#ffb000!important}
+.leaflet-bar a,.leaflet-bar a:hover{background:#000;color:var(--fg);border-color:var(--line)}
+.leaflet-tooltip.place-label{background:transparent;border:0;box-shadow:none;color:#b08000;font:10px ui-monospace,Menlo,monospace;padding:0 0 0 4px}.leaflet-tooltip.place-label:before{display:none}
+.ship-tip{position:absolute;pointer-events:none;background:#000;border:1px solid var(--fg);padding:2px 6px;font-size:11px;z-index:650;white-space:nowrap}
+@media(max-width:900px){#ship-main{grid-template-columns:1fr}#SHIP{height:auto}#shipmap{height:60vh}}
+#ship-cov{position:absolute;left:10px;top:84px;z-index:1000;max-width:310px;background:#000;border:1px solid var(--fg);padding:6px 8px;font-size:11px;line-height:1.4}
+#ship-cov b{color:var(--fg)}#ship-cov button{margin-top:5px;font-size:11px}
+.hz-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin:8px 0}.hz-card{border:1px solid var(--line);padding:8px}
+.hz-chart{height:130px;margin-top:6px}.hz-title{font-size:13px}.hz-stat{font-size:11px;color:var(--dim);margin-top:2px}.hz-note{border:1px solid var(--line);padding:6px 8px;font-size:12px;color:var(--dim)}
 .screen a{color:var(--fg)}.itm{background:#1a1400}#OMON table{font-size:12px}#OMON th,#OMON td{white-space:nowrap;padding-right:8px}#WIRP th,#COT th,#CBRT th{white-space:nowrap}#opt-exp{margin:4px 0}
 footer{padding:4px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:11px}
 @media(max-width:900px){body{height:auto}main{grid-template-columns:1fr}.chart{height:340px}#cmd{width:80vw}#suggest{width:90vw}}
@@ -64,7 +93,13 @@ footer{padding:4px 16px;border-top:1px solid var(--line);color:var(--dim);font-s
 <nav id="fkeys" aria-label="Functions"></nav>
 <main>
   <section>
-    <h2>WATCHLIST</h2><table id="watch"></table>
+    <h2>WATCHLIST <button id="wl-edit" aria-expanded="false" title="Add, remove and reorder tickers">Edit</button></h2><table id="watch"></table>
+    <div id="wl-editor" hidden>
+      <form id="wl-add"><input name="s" placeholder="ticker or company" aria-label="Add to watchlist" autocomplete="off"><button>Add</button></form>
+      <div id="wl-note" class="dim" role="status"></div>
+      <ul id="wl-list" aria-label="Watchlist order (drag rows, or use the arrows)"></ul>
+      <button id="wl-done">Done</button> <button id="wl-reset">Reset to default</button>
+    </div>
     <h2 id="port-h">PORTFOLIO</h2>
     <form id="pf-add"><input name="s" placeholder="SYM" aria-label="Symbol" required><input name="q" type="number" step="any" placeholder="qty" aria-label="Quantity" required><input name="c" type="number" step="any" placeholder="cost" aria-label="Cost per share" required><button>Add</button></form>
     <table id="pf"></table>
@@ -87,6 +122,23 @@ footer{padding:4px 16px;border-top:1px solid var(--line);color:var(--dim);font-s
         <div id="top-groups"></div>
         <form id="top-form"><input name="q" style="width:240px" placeholder="filter headlines (e.g. Fed, NVDA)" aria-label="Filter headlines" autocomplete="off"></form>
         <div id="top-out"></div>
+      </div>
+      <div id="MEAST" class="screen" hidden></div>
+      <div id="SHIP" class="screen" hidden>
+        <div id="ship-bar">
+          <input id="ship-q" placeholder="vessel, MMSI, IMO, call sign, destination" aria-label="Search vessels" autocomplete="off">
+          <select id="ship-goto" aria-label="Go to a chokepoint or port"><option value="">Go to…</option></select>
+          <span id="ship-types" aria-label="Vessel types"></span>
+          <label><input type="checkbox" id="ship-moving"> moving only</label>
+          <label><input type="checkbox" id="ship-fresh"> hide stale &gt;1h</label>
+          <label><input type="checkbox" id="ship-choke" checked> chokepoints</label>
+          <label><input type="checkbox" id="ship-ports" checked> ports</label>
+          <span id="ship-status" class="dim" role="status"></span>
+        </div>
+        <div id="ship-main">
+          <div id="shipmap" role="application" aria-label="Vessel map"></div>
+          <div id="ship-side"><div id="ship-detail"></div><table id="ship-list"></table></div>
+        </div>
       </div>
       <div id="EQS" class="screen" hidden>
         <form id="eqs-form">
@@ -138,9 +190,20 @@ footer{padding:4px 16px;border-top:1px solid var(--line);color:var(--dim);font-s
 <footer id="status">Delayed/unofficial data. Not for trading decisions.</footer>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="/pricing.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-const WATCH = ["^GSPC","^DJI","^IXIC","^RUT","^VIX","^TNX","ANT","NVDA","PLTR","GOOGL","AMZN","MSFT","TSLA","META","AMD","MU","SMH","SOXX","VOO","AAPL","GC=F","CL=F","EURUSD=X","SQQQ","ARXS","ARM","CQTM","IREN","NBIS","ARKK","NCLD","SHLD"];
+const DEFAULT_WATCH = ["^GSPC","^DJI","^IXIC","^RUT","^VIX","^TNX","ANT","NVDA","PLTR","GOOGL","AMZN","MSFT","SPCX","TSLA","META","AMD","MU","SMH","SOXX","VOO","AAPL","GC=F","CL=F","EURUSD=X","SQQQ","ARXS","ARM","CQTM","IREN","NBIS","ARKK","NCLD","SHLD"];
+const SYM_OK = /^[\w.^=\-]{1,15}$/, WATCH_MAX = 50; // 50 = the server's per-request quote cap
+function loadWatch() { // per-browser convenience only; a corrupt value falls back to the default list
+  try {
+    const a = JSON.parse(localStorage.getItem("watch") || "null");
+    if (Array.isArray(a)) return [...new Set(a.filter(x => typeof x === "string" && SYM_OK.test(x)))].slice(0, WATCH_MAX);
+  } catch {}
+  return [...DEFAULT_WATCH];
+}
+function saveWatch() { try { localStorage.setItem("watch", JSON.stringify(WATCH)); } catch {} }
+let WATCH = loadWatch(), names = {}, editing = false;
 const WEI = {
   "AMERICAS": ["^GSPC","^DJI","^IXIC","^RUT","^GSPTSE","^BVSP","^MXX"],
   "EMEA": ["^STOXX50E","^FTSE","^GDAXI","^FCHI","^IBEX","FTSEMIB.MI","^SSMI"],
@@ -152,7 +215,7 @@ const FUNCS = {
   BTST: "Strategy backtest", COMP: "Compare securities (COMP AAPL MSFT …)", WEI: "World equity indices",
   ECO: "US economic releases", GC: "Treasury yield curve",
   FIL: "SEC filings", INSD: "Insider transactions", HDS: "Holders: institutions & funds", OMON: "Options monitor (chains)",
-  TOP: "Top news: ALL, WIRE, TECH, ECON, POLICY", WN: "News about your watchlist & portfolio", EQS: "Equity screener (every US stock)", ERN: "Earnings calendar by day", EE: "Earnings estimates & surprises", ANR: "Analyst ratings & price targets",
+  MEAST: "Middle East: Hormuz traffic indicators + AIS coverage", SHIP: "Vessel tracker: live AIS map (also BMAP)", TOP: "Top news: ALL, WIRE, TECH, ECON, POLICY", WN: "News about your watchlist & portfolio", EQS: "Equity screener (every US stock)", ERN: "Earnings calendar by day", EE: "Earnings estimates & surprises", ANR: "Analyst ratings & price targets",
   DVD: "Dividends, yield & next ex-date", BTMM: "US money markets (SOFR, EFFR, bills)", AUCT: "Treasury auctions", CAL: "Economic calendar (5 days)",
   WIRP: "Fed rate path priced by futures", CBRT: "Central bank policy rates", COT: "CFTC speculator positioning", CMDT: "Commodities board", MOST: "Most active / gainers / losers", PORT: "Portfolio", HELP: "Function list",
 };
@@ -162,7 +225,7 @@ const CMDT = {"ENERGY": ["CL=F","BZ=F","NG=F","RB=F","HO=F"], "METALS": ["GC=F",
 const NOISE = new Set(["US", "EQUITY", "EQ", "INDEX", "CURNCY", "COMDTY", "GO", "<GO>"]); // tolerate typed yellow-key suffixes
 const COLORS = ["#ffb000", "#4fc3f7", "#2ecc71", "#ff5c5c", "#ce93d8", "#ffffff"];
 let sym = "AAPL", rk = "1D", fn = "GP", lastBar = null, wl = {}, ticks = {}, lastTickAt = 0;
-let alpacaOn = false, alpacaStatus = "off", es, esKey = "", iex = {}, prevClose = {}, lastClose = {}; // iex[sym] = ms of last IEX trade
+let aisOn = false, alpacaOn = false, alpacaStatus = "off", es, esKey = "", iex = {}, prevClose = {}, lastClose = {}; // iex[sym] = ms of last IEX trade
 
 const get = async u => { const r = await fetch(u), d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; };
 const num = (n, d = 2) => n == null ? "–" : Number(n).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -354,6 +417,8 @@ const screens = {
     } catch (e) { fail("#COT", e); }
   },
   TOP: quiet => loadTop(quiet),
+  SHIP: quiet => loadShips(quiet),
+  MEAST: () => loadMeast(),
   async WN(quiet) {
     if (!quiet) loading("#WN");
     try {
@@ -491,8 +556,10 @@ const screens = {
   },
 };
 
+const ALIAS = {BMAP: "SHIP", VTRK: "SHIP", HORMUZ: "MEAST", HRMZ: "MEAST", MIDEAST: "MEAST"}; // Bloomberg-style mnemonics people already type
 function show(f) {
   fn = f;
+  document.querySelector("main").classList.toggle("full", f === "SHIP"); // the tracker uses the whole width, like a map screen
   document.querySelectorAll("#fkeys button").forEach(b => b.className = b.textContent === f ? "on" : "");
   for (const k of Object.keys(screens)) { const s = $("#" + k); if (s) s.hidden = k !== f; }
   screens[f]();
@@ -500,7 +567,7 @@ function show(f) {
 
 // Command grammar: "<FN> [args]" | "<TICKER> [noise] [FN]" — mirrors how terminal users type
 function run(text) {
-  const t = text.toUpperCase().split(/\s+/).filter(x => x && !NOISE.has(x));
+  const t = text.toUpperCase().split(/\s+/).filter(x => x && !NOISE.has(x)).map(x => ALIAS[x] || x);
   if (!t.length) return;
   let f = "GP", args = [];
   if (FUNCS[t[0]]) { f = t[0]; args = t.slice(1); }
@@ -726,6 +793,7 @@ async function side() {
   const jobs = [
     get("/api/quotes?symbols=" + encodeURIComponent(WATCH.join(","))).then(q => {
       wl = {};
+      for (const x of q) if (x.name) names[x.symbol] = x.name;
       fill("#watch", q.map(x => {
         if (x.error) return row([[x.symbol], ["n/a", "dn"]]);
         const ext = x.ext_price != null, px = ext ? x.ext_price : x.price, pct = ext ? x.ext_pct : x.pct;
@@ -795,7 +863,7 @@ function alpacaConnect() {
   });
   es.onerror = () => { alpacaStatus = "relay unreachable"; };
 }
-get("/api/config").then(c => { alpacaOn = c.alpaca; alpacaStatus = c.alpaca ? "connecting" : "off"; alpacaConnect(); }).catch(() => {});
+get("/api/config").then(c => { aisOn = !!c.ais; alpacaOn = c.alpaca; alpacaStatus = c.alpaca ? "connecting" : "off"; alpacaConnect(); }).catch(() => {});
 function subscribe() {
   alpacaConnect();
   const add = [...new Set([...WATCH, sym, ...store.get().map(p => p.s)])].filter(s => !wanted.has(s));
@@ -808,6 +876,329 @@ setInterval(() => {
     + (alpacaOn ? ` · IEX ${alpacaStatus}` : "");
   f.className = on ? "up" : "dim";
 }, 1000);
+
+// ---------- SHIP: vessel tracker (AIS positions on a dark map, colored by type, triangles point along heading) ----------
+const SHIP_COLORS = {Tanker: "#ff5c5c", Cargo: "#2ecc71", Passenger: "#4fc3f7", Tug: "#ffb000", Service: "#ffd54f", Fishing: "#ce93d8",
+  "High speed": "#ffffff", Pleasure: "#f48fb1", Military: "#a5d6a7", Other: "#8a8a8a"};
+const CHOKEPOINTS = [["Strait of Hormuz", 26.57, 56.25], ["Bab el-Mandeb", 12.58, 43.33], ["Suez Canal", 30.6, 32.33], ["Strait of Malacca", 2.5, 101.0],
+  ["Panama Canal", 9.08, -79.68], ["Bosphorus", 41.12, 29.07], ["Strait of Gibraltar", 35.96, -5.6], ["Øresund", 55.9, 12.7], ["Great Belt", 55.35, 11.0],
+  ["Dover Strait", 51.0, 1.45], ["Cape of Good Hope", -34.36, 18.47], ["Taiwan Strait", 24.5, 119.5], ["Gulf of Finland", 59.9, 26.0]];
+const PORTS = [["Helsinki", 60.155, 24.96], ["Vuosaari", 60.21, 25.19], ["HaminaKotka", 60.47, 26.95], ["Porvoo/Sköldvik (oil)", 60.31, 25.55],
+  ["Turku", 60.43, 22.22], ["Naantali", 60.47, 22.02], ["Rauma", 61.13, 21.47], ["Pori", 61.6, 21.46], ["Vaasa", 63.08, 21.57], ["Oulu", 65.0, 25.42],
+  ["Kemi", 65.73, 24.55], ["Tallinn/Muuga", 59.5, 24.95], ["Sillamäe", 59.41, 27.75], ["St Petersburg", 59.88, 30.21], ["Ust-Luga (oil)", 59.68, 28.4],
+  ["Primorsk (oil)", 60.35, 28.67], ["Vysotsk", 60.62, 28.57], ["Stockholm", 59.33, 18.1], ["Mariehamn", 60.09, 19.93]];
+let shipReq = 0, shipLastQ = "", shipMoveTimer = null, shipSelV = null, shipMap = null, shipCanvas = null, shipData = [], shipShown = [], shipSel = null, shipFollow = false, shipOff = new Set(), shipMeta = null, placeLayers = {};
+const fmtAge = s => s == null ? "–" : s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)}m ago` : s < 172800 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
+const shipLabel = v => v.name || `MMSI ${v.mmsi}`;
+function drawShip(g, v, p, r) {
+  g.globalAlpha = v.age != null && v.age > 3600 ? 0.35 : 1; // stale positions are dimmed
+  g.fillStyle = SHIP_COLORS[v.category] || SHIP_COLORS.Other;
+  const dir = v.heading ?? v.cog;
+  if ((v.sog || 0) > 0.5 && dir != null) {
+    g.save(); g.translate(p.x, p.y); g.rotate(dir * Math.PI / 180);
+    g.beginPath(); g.moveTo(0, -r * 1.9); g.lineTo(r, r); g.lineTo(-r, r); g.closePath(); g.fill(); g.restore();
+  } else { g.beginPath(); g.arc(p.x, p.y, r * 0.75, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  if (shipSel === v.mmsi) { g.strokeStyle = "#ffb000"; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, r * 2.8, 0, 7); g.stroke(); }
+}
+let ShipCanvas = null; // defined once Leaflet has loaded
+function defineShipCanvas() {
+  ShipCanvas = L.Layer.extend({
+    onAdd(map) {
+      this._map = map; this._c = L.DomUtil.create("canvas", "leaflet-zoom-hide");
+      Object.assign(this._c.style, {position: "absolute", pointerEvents: "none"});
+      map.getPanes().overlayPane.appendChild(this._c);
+      map.on("moveend zoomend resize", this.redraw, this); this.redraw();
+    },
+    onRemove(map) { this._c.remove(); map.off("moveend zoomend resize", this.redraw, this); },
+    redraw() {
+      const map = this._map; if (!map) return;
+      const size = map.getSize(), dpr = window.devicePixelRatio || 1, c = this._c, z = map.getZoom();
+      L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
+      c.width = size.x * dpr; c.height = size.y * dpr; c.style.width = size.x + "px"; c.style.height = size.y + "px";
+      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const r = z >= 10 ? 6 : z >= 8 ? 4.6 : z >= 6 ? 3.6 : 2.6;
+      let sel = null;
+      for (const v of shipShown) {
+        const p = map.latLngToContainerPoint([v.lat, v.lon]);
+        if (p.x < -12 || p.y < -12 || p.x > size.x + 12 || p.y > size.y + 12) continue;
+        if (v.mmsi === shipSel) { sel = [v, p]; continue; }
+        drawShip(g, v, p, r);
+      }
+      if (sel) drawShip(g, sel[0], sel[1], r); // selected vessel on top
+    },
+  });
+}
+function nearestShip(pt, max) {
+  let best = null, bd = max * max;
+  for (const v of shipShown) {
+    const p = shipMap.latLngToContainerPoint([v.lat, v.lon]), d = (p.x - pt.x) ** 2 + (p.y - pt.y) ** 2;
+    if (d <= bd) { bd = d; best = v; }
+  }
+  return best;
+}
+function initShipMap() {
+  if (!window.L) { $("#ship-status").textContent = "The map library didn't load; check your connection and reload."; return false; }
+  defineShipCanvas();
+  shipMap = L.map("shipmap", {preferCanvas: true, worldCopyJump: true, minZoom: 2}).setView(aisOn ? [28, 35] : [60.1, 24.6], aisOn ? 3 : 6); // worldwide when the global feed is on, Baltic otherwise
+  // Esri dark gray canvas: keyless (CARTO's free dark tiles now need an API key). Base + a separate place-name layer.
+  const esri = name => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}/MapServer/tile/{z}/{y}/{x}`;
+  L.tileLayer(esri("World_Dark_Gray_Base"), {maxZoom: 16,
+    attribution: 'Tiles &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · AIS <a href="https://www.digitraffic.fi/en/">Digitraffic</a>'}).addTo(shipMap);
+  L.tileLayer(esri("World_Dark_Gray_Reference"), {maxZoom: 16, pane: "overlayPane"}).addTo(shipMap);
+  const places = (list, opts, zoom) => L.layerGroup(list.map(([n, lat, lon]) => L.circleMarker([lat, lon], opts).bindTooltip(n, {permanent: true, direction: "right", className: "place-label"}).on("click", () => shipMap.setView([lat, lon], zoom))));
+  placeLayers.choke = places(CHOKEPOINTS, {radius: 6, color: "#ffb000", weight: 1, fillColor: "#ffb000", fillOpacity: .15}, 8).addTo(shipMap);
+  placeLayers.ports = places(PORTS, {radius: 3, color: "#b08000", weight: 1, fillColor: "#b08000", fillOpacity: .6}, 11).addTo(shipMap);
+  const go = $("#ship-goto");
+  for (const [label, list, zoom] of [["Chokepoints", CHOKEPOINTS, 8], ["Ports", PORTS, 11]]) {
+    const g = document.createElement("optgroup"); g.label = label;
+    for (const [n, lat, lon] of list) { const o = el("option", n); o.value = `${lat},${lon},${zoom}`; g.append(o); }
+    go.append(g);
+  }
+  go.onchange = () => { if (go.value) { const [la, lo, z] = go.value.split(",").map(Number); shipMap.setView([la, lo], z); go.value = ""; } };
+  shipMap.on("moveend", () => { // load the part of the world now in view (a search ignores the window)
+    updateCoverageBadge();
+    if ($("#ship-q").value.trim()) return;
+    clearTimeout(shipMoveTimer); shipMoveTimer = setTimeout(() => loadShips(true), 500);
+  });
+  shipCanvas = new ShipCanvas().addTo(shipMap);
+  const tip = el("div", null, "ship-tip"); tip.hidden = true; $("#shipmap").append(tip);
+  const cov = el("div"); cov.id = "ship-cov"; cov.hidden = true; $("#shipmap").append(cov);
+  shipMap.on("mousemove", e => {
+    const v = nearestShip(e.containerPoint, 9);
+    $("#shipmap").style.cursor = v ? "pointer" : "";
+    if (!v) return tip.hidden = true;
+    tip.textContent = `${shipLabel(v)} · ${v.category}${v.sog != null ? ` · ${num(v.sog, 1)} kn` : ""}`;
+    tip.style.left = e.containerPoint.x + 12 + "px"; tip.style.top = e.containerPoint.y + 10 + "px"; tip.hidden = false;
+  });
+  shipMap.on("mouseout", () => tip.hidden = true);
+  shipMap.on("click", e => { const v = nearestShip(e.containerPoint, 10); if (v) selectShip(v, false); });
+  const toggle = (id, layer) => $(id).onchange = () => $(id).checked ? layer.addTo(shipMap) : layer.remove();
+  toggle("#ship-choke", placeLayers.choke); toggle("#ship-ports", placeLayers.ports);
+  for (const id of ["#ship-moving", "#ship-fresh"]) $(id).onchange = shipFilter;
+  $("#ship-q").oninput = () => { shipFilter(); clearTimeout(shipMoveTimer); shipMoveTimer = setTimeout(() => loadShips(true), 400); };
+  return true;
+}
+function shipFilter() {
+  const q = $("#ship-q").value.trim().toLowerCase(), moving = $("#ship-moving").checked, fresh = $("#ship-fresh").checked;
+  shipShown = shipData.filter(v => !shipOff.has(v.category) && (!moving || (v.sog || 0) > 0.5) && (!fresh || v.age == null || v.age <= 3600)
+    && (!q || [v.name, v.mmsi, v.imo, v.callsign, v.destination].some(x => x != null && String(x).toLowerCase().includes(q))));
+  if (shipCanvas) shipCanvas.redraw();
+  renderShipChips(); renderShipList();
+  const m = shipMeta || {}, bits = [`${num(shipShown.length, 0)} vessels shown`];
+  if (m.truncated) bits.push(`freshest ${num(m.count, 0)} of ${num(m.matches, 0)} in view: zoom in for the rest`);
+  if (m.tracked) bits.push(`${num(m.tracked, 0)} tracked worldwide`);
+  bits.push(`median position age ${fmtAge(m.medianAge)}`, m.source || "", `updated ${new Date().toLocaleTimeString()}`);
+  $("#ship-status").textContent = bits.filter(Boolean).join(" · ");
+  if (m.globalError) $("#ship-status").textContent += ` · global feed: ${m.globalError}`;
+}
+function renderShipChips() {
+  const counts = {};
+  for (const v of shipData) counts[v.category] = (counts[v.category] || 0) + 1;
+  $("#ship-types").replaceChildren(...Object.keys(SHIP_COLORS).filter(c => counts[c]).map(c => {
+    const b = el("button", null, "chip" + (shipOff.has(c) ? " off" : "")), sw = el("i");
+    sw.style.background = SHIP_COLORS[c]; b.append(sw, `${c} ${counts[c]}`); b.setAttribute("aria-pressed", String(!shipOff.has(c)));
+    b.onclick = () => { shipOff.has(c) ? shipOff.delete(c) : shipOff.add(c); shipFilter(); };
+    return b;
+  }));
+}
+function renderShipList() {
+  const rows = [...shipShown].sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || String(a.name || a.mmsi).localeCompare(String(b.name || b.mmsi))).slice(0, 400);
+  fill("#ship-list", [row([["VESSEL", "l"], ["TYPE", "l"], ["KN"], ["DESTINATION", "l"]], null, "th"), ...rows.map(v => {
+    const sw = el("span", "■ "); sw.style.color = SHIP_COLORS[v.category];
+    const name = el("span"); name.append(sw, shipLabel(v));
+    const r = row([[name, "l"], [v.category, "l dim"], [v.sog == null ? "–" : num(v.sog, 1)], [v.destination || "–", "l"]], () => selectShip(v, true));
+    if (v.mmsi === shipSel) r.classList.add("sel");
+    return r;
+  })]);
+  if (shipShown.length > rows.length) $("#ship-list").append(row([[`… ${shipShown.length - rows.length} more: narrow with search or filters`, "l dim"]]));
+}
+function renderShipDetail() {
+  const v = shipData.find(x => x.mmsi === shipSel) || (shipSelV && shipSelV.mmsi === shipSel ? shipSelV : null), d = $("#ship-detail");
+  if (v) shipSelV = v;
+  if (!v) return d.replaceChildren(el("span", "Click a vessel on the map or in the list for its details.", "dim"));
+  const h = el("h3"), sw = el("i"); sw.style.background = SHIP_COLORS[v.category]; h.append(sw, shipLabel(v));
+  const c = el("div");
+  c.append(kv("Type", `${v.category}${v.type != null ? ` (AIS ${v.type})` : ""}`), kv("Flag", v.flag || "–"), kv("MMSI / IMO", `${v.mmsi} / ${v.imo || "–"}`),
+    kv("Call sign", v.callsign || "–"), kv("Status", v.nav || "–"), kv("Speed / course", `${v.sog == null ? "–" : num(v.sog, 1) + " kn"} / ${v.cog == null ? "–" : num(v.cog, 0) + "°"}`),
+    kv("Heading", v.heading == null ? "–" : `${v.heading}°`), kv("Destination", v.destination || "–"), kv("ETA", v.eta || "–"),
+    kv("Draught", v.draught == null ? "–" : `${num(v.draught, 1)} m`), kv("Size", v.length ? `${v.length} × ${v.beam || "?"} m` : "–"),
+    kv("Position", `${num(v.lat, 4)}, ${num(v.lon, 4)}`), kv("Last report", fmtAge(v.age), v.age > 3600 ? "dn" : ""));
+  const center = el("button", "Center"), follow = el("button", shipFollow ? "Following ✓" : "Follow");
+  center.onclick = () => shipMap.setView([v.lat, v.lon], Math.max(shipMap.getZoom(), 10));
+  follow.onclick = () => { shipFollow = !shipFollow; if (shipFollow) shipMap.panTo([v.lat, v.lon]); renderShipDetail(); };
+  const bar = el("div"); bar.style.marginTop = "6px"; bar.append(center, " ", follow);
+  d.replaceChildren(h, c, bar);
+}
+function selectShip(v, fly) {
+  shipSel = v.mmsi; shipSelV = v;
+  if (fly) shipMap.setView([v.lat, v.lon], Math.max(shipMap.getZoom(), 9));
+  shipCanvas.redraw(); renderShipDetail(); renderShipList();
+}
+// ---------- coverage: regions where the live feeds hear few ships, so an empty-looking map can't be trusted ----------
+let covCache = null;
+async function getCoverage(force) {
+  if (!force && covCache && Date.now() - covCache.t < 60000) return covCache.data;
+  covCache = {t: Date.now(), data: await get("/api/coverage")};
+  return covCache.data;
+}
+const MEAST_NAMES = /Gulf|Hormuz|Red Sea|Oman|Bab el|Arabian|Suez|Mediterranean/;
+function openShipAt(bbox) { run("SHIP"); const [w, s2, e, n] = bbox; shipMap.fitBounds([[s2, w], [n, e]], {maxZoom: 9}); }
+async function updateCoverageBadge() {
+  const badge = $("#ship-cov");
+  if (!badge || !shipMap) return;
+  let cv; try { cv = await getCoverage(); } catch { return; }
+  if (shipMap.getZoom() < 4) return badge.hidden = true; // a whole-world view isn't "in" any one region
+  const regs = cv.regions, view = shipMap.getBounds(), c = shipMap.getCenter();
+  let best = null, bestScore = 0;
+  for (const r of regs) {
+    if (r.level === "ok") continue;
+    const [w, s2, e, n] = r.bbox, inside = c.lng >= w && c.lng <= e && c.lat >= s2 && c.lat <= n;
+    const iw = Math.min(view.getEast(), e) - Math.max(view.getWest(), w), ih = Math.min(view.getNorth(), n) - Math.max(view.getSouth(), s2);
+    const share = iw > 0 && ih > 0 ? (iw * ih) / ((e - w) * (n - s2)) : 0; // how much of the region is on screen
+    const score = (inside ? 1 : 0) + share;
+    if ((inside || share > 0.5) && score > bestScore) { best = r; bestScore = score; }
+  }
+  if (!best) return badge.hidden = true;
+  if (cv.mode !== "global") {
+    badge.replaceChildren(el("b", `${best.name}: no live ship data`), el("br"), "This copy only receives the Baltic Sea feed. Set AISSTREAM_API_KEY and restart for worldwide coverage.");
+    badge.hidden = false; return;
+  }
+  const b = el("b", `${best.name}: ${best.count} ship${best.count === 1 ? "" : "s"} heard · ${best.level.toUpperCase()} coverage`);
+  badge.replaceChildren(b, el("br"), "Receivers are scarce here, so an empty or thin map does not mean no ships. Ships with AIS switched off are never shown.");
+  if (MEAST_NAMES.test(best.name)) { const go = el("button", "Hormuz traffic indicators ›"); go.onclick = () => run("MEAST"); badge.append(el("br"), go); }
+  badge.hidden = false;
+}
+
+// ---------- MEAST: WTO x AXSMarine Hormuz indicators + how well we can see the region ----------
+const HZ_COLORS = {crude: "#ff5c5c", lng: "#4fc3f7", fertilizer: "#2ecc71", agri: "#ffb000"};
+const hzCharts = {};
+async function loadMeast() {
+  const root = $("#MEAST");
+  if (!root.dataset.built) {
+    root.dataset.built = "1";
+    const grid = el("div", null, "hz-grid"); grid.id = "hz-grid";
+    root.replaceChildren(el("h3", "Middle East · Strait of Hormuz"),
+      el("div", "Daily shipment indicators from the WTO and AXSMarine (Signal Group). The index is scaled so the 2025 average is 100. It counts only periods when a vessel is transmitting AIS: if AIS is off during a transit, that part of the voyage isn't captured, so these figures can understate real shipping. A reading near 0 means very few AIS-visible shipments, not necessarily none. Today's partial day is dimmed and left out of the averages.", "hz-note"),
+      grid, el("h2", "HOW WELL OUR LIVE MAP CAN SEE THE REGION"), el("div", null, "hz-cov"), el("p", "Indicators: WTO/AXSMarine Strait of Hormuz Trade Tracker. Coverage counts: ships the live AIS feeds (AISStream, Digitraffic) heard in each box over the last 24 hours.", "dim"));
+    root.querySelector(".hz-cov").id = "hz-cov";
+  }
+  $("#hz-grid").replaceChildren(el("span", "Loading…", "dim"));
+  try {
+    const [h, cov] = await Promise.all([get("/api/hormuz"), getCoverage(true).catch(() => null)]);
+    const fmt = n => n == null ? "–" : num(n, n < 10 ? 1 : 0);
+    $("#hz-grid").replaceChildren(...h.series.map(sr => {
+      const card = el("div", null, "hz-card"), box = el("div", null, "hz-chart");
+      if (sr.error) { card.append(el("div", sr.title, "hz-title"), el("div", sr.error, "dn")); return card; }
+      const st = sr.stats, pct = st.pctOf2025;
+      const stat = el("div", null, "hz-stat");
+      stat.append(`7-day avg ${fmt(st.avg7)} `, el("span", pct == null ? "" : `(${num(pct, 0)}% of 2025)`, pct != null && pct < 50 ? "dn" : ""),
+        ` · prior 7d ${fmt(st.prev7)} · 30d ${fmt(st.avg30)} · last full day ${st.lastCompleteDay || "–"}`);
+      card.append(el("div", sr.title, "hz-title"), stat, box); card.dataset.key = sr.key;
+      return card;
+    }));
+    for (const sr of h.series) {
+      if (sr.error) continue;
+      const box = document.querySelector(`.hz-card[data-key=${sr.key}] .hz-chart`), color = HZ_COLORS[sr.key];
+      const chart = LightweightCharts.createChart(box, {...theme, autoSize: true, timeScale: {timeVisible: false}});
+      const bars = chart.addHistogramSeries({color, priceFormat: {type: "price", precision: 0, minMove: 1}});
+      bars.setData(sr.dates.map((d, i) => ({time: d, value: sr.values[i], color: d === sr.stats.partialDay ? color + "55" : color})));
+      bars.createPriceLine({price: 100, color: "#8a6200", lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: "2025 avg"});
+      chart.timeScale().fitContent();
+      new ResizeObserver(() => chart.timeScale().fitContent()).observe(box);
+      hzCharts[sr.key] = chart;
+    }
+    if (cov) {
+      const t = el("table");
+      t.append(row([["REGION", "l"], ["SHIPS HEARD"], ["COVERAGE"], [""]], null, "th"), ...cov.regions.map(r => {
+        const open = el("button", "View map"); open.onclick = () => openShipAt(r.bbox);
+        return row([[r.name, "l"], [num(r.count, 0)], [r.level.toUpperCase(), r.level === "ok" ? "up" : r.level === "low" ? "" : "dn"], [open]]);
+      }));
+      const w = cov.watch || {}, line = el("p", null, w.lastError ? "dn" : "dim");
+      if (!w.enabled) line.textContent = "VesselAPI Hormuz watch: off. Set VESSELAPI_KEY in the server's terminal to poll the strait four times a day on the free tier.";
+      else line.textContent = `VesselAPI Hormuz watch: ${w.lastPoll ? `${w.count} ship${w.count === 1 ? "" : "s"} at the last poll, ${new Date(w.lastPoll * 1000).toLocaleString()}` : "first poll pending"} · ${w.callsThisMonth} of ${w.budget} calls used this month (free tier 150)${w.lastError ? ` · last error: ${w.lastError}` : ""}`;
+      $("#hz-cov").replaceChildren(line, t);
+    } else $("#hz-cov").replaceChildren(el("span", "Coverage counts unavailable right now.", "dim"));
+  } catch (e) { fail("#hz-grid", e); }
+}
+
+function shipUrl() {
+  const q = $("#ship-q").value.trim();
+  if (q) return `/api/vessels?q=${encodeURIComponent(q)}`;
+  const b = shipMap.getBounds().pad(0.15), c = x => Math.max(-180, Math.min(180, x));
+  return `/api/vessels?bbox=${[c(b.getWest()), Math.max(-90, b.getSouth()), c(b.getEast()), Math.min(90, b.getNorth())].map(x => x.toFixed(3)).join(",")}`;
+}
+async function loadShips(quiet) {
+  if (!shipMap && !initShipMap()) return;
+  setTimeout(() => shipMap.invalidateSize(), 60); // the map was hidden until now
+  if (!quiet) $("#ship-status").textContent = "Loading vessels…";
+  const id = ++shipReq, q = $("#ship-q").value.trim();
+  try {
+    const d = await get(shipUrl());
+    if (id !== shipReq) return; // the map moved or the search changed meanwhile; a newer request will draw
+    shipMeta = d; shipData = d.vessels;
+    if (q && q !== shipLastQ && d.vessels.length) shipMap.fitBounds(L.latLngBounds(d.vessels.map(v => [v.lat, v.lon])), {maxZoom: 9, padding: [30, 30]}); // jump to what was searched
+    shipLastQ = q; shipFilter(); renderShipDetail(); updateCoverageBadge();
+    const v = shipFollow && shipData.find(x => x.mmsi === shipSel);
+    if (v) shipMap.panTo([v.lat, v.lon]);
+  } catch (e) { if (!quiet) $("#ship-status").textContent = e.message; }
+}
+
+// ---------- watchlist editor: add, remove, reorder (drag or arrows); saved in this browser ----------
+const wnote = (m, cls = "dim") => { const n = $("#wl-note"); n.textContent = m; n.className = cls; };
+function move(from, to) {
+  if (from === to || from < 0 || to < 0 || from >= WATCH.length || to >= WATCH.length) return;
+  const [x] = WATCH.splice(from, 1); WATCH.splice(to, 0, x);
+  saveWatch(); renderEditor();
+}
+function renderEditor() {
+  $("#wl-list").replaceChildren(...WATCH.map((s, i) => {
+    const li = el("li"), btn = (label, aria, fn, off) => { const b = el("button", label); b.setAttribute("aria-label", aria); b.disabled = !!off; b.onclick = fn; return b; };
+    li.draggable = true;
+    li.append(el("span", "⠿", "grip"), el("b", s), el("span", names[s] || "", "nm"),
+      btn("▲", `Move ${s} up`, () => move(i, i - 1), i === 0), btn("▼", `Move ${s} down`, () => move(i, i + 1), i === WATCH.length - 1),
+      btn("×", `Remove ${s}`, () => { WATCH.splice(i, 1); saveWatch(); renderEditor(); wnote(`Removed ${s}.`); }));
+    li.ondragstart = e => { e.dataTransfer.setData("text/plain", String(i)); e.dataTransfer.effectAllowed = "move"; li.classList.add("drag"); };
+    li.ondragend = () => li.classList.remove("drag");
+    li.ondragover = e => { e.preventDefault(); li.classList.add("over"); };
+    li.ondragleave = () => li.classList.remove("over");
+    li.ondrop = e => { e.preventDefault(); li.classList.remove("over"); move(parseInt(e.dataTransfer.getData("text/plain"), 10), i); };
+    return li;
+  }));
+  if (!WATCH.length) $("#wl-list").append(el("li", "Empty. Add a ticker above.", "dim"));
+}
+function setEditing(on) {
+  editing = on;
+  $("#watch").hidden = on; $("#wl-editor").hidden = !on;
+  $("#wl-edit").textContent = on ? "Done" : "Edit"; $("#wl-edit").setAttribute("aria-expanded", String(on));
+  if (on) { renderEditor(); wnote(`${WATCH.length} of ${WATCH_MAX} tickers · drag rows or use the arrows`); $("#wl-add [name=s]").focus(); }
+  else { subscribe(); side(); } // back to live prices for the new list
+}
+$("#wl-edit").onclick = () => setEditing(!editing);
+$("#wl-done").onclick = () => setEditing(false);
+$("#wl-reset").onclick = () => { if (confirm("Reset the watchlist to the default list? Your edits will be lost.")) { WATCH = [...DEFAULT_WATCH]; saveWatch(); renderEditor(); wnote("Reset to the default list."); } };
+$("#wl-add").onsubmit = async e => {
+  e.preventDefault();
+  const input = e.target.s, raw = input.value.trim();
+  if (!raw) return;
+  if (WATCH.length >= WATCH_MAX) return wnote(`The watchlist is full (${WATCH_MAX} tickers). Remove one first.`, "dn");
+  wnote("Checking…");
+  try {
+    const guess = raw.toUpperCase().replace(/\s+/g, "");
+    let sym2 = guess, q = SYM_OK.test(guess) ? (await get(`/api/quotes?symbols=${encodeURIComponent(guess)}`))[0] : null, how = "";
+    if (!q || q.error) { // not a live ticker: take the best search match for what was typed
+      const hit = (await get(`/api/search?q=${encodeURIComponent(raw)}`)).quotes.find(x => !/OPTION/.test(x.type || "") && SYM_OK.test(x.symbol));
+      if (!hit) return wnote(`No match for "${raw}".`, "dn");
+      sym2 = hit.symbol; how = ` (matched "${raw}")`;
+      q = (await get(`/api/quotes?symbols=${encodeURIComponent(sym2)}`))[0];
+      if (!q || q.error) return wnote(`${sym2} has no price data.`, "dn");
+    }
+    if (WATCH.includes(sym2)) return wnote(`${sym2} is already on the list.`, "dn");
+    WATCH.push(sym2); names[sym2] = q.name || ""; saveWatch(); renderEditor(); input.value = "";
+    wnote(`Added ${sym2}${q.name ? " · " + q.name : ""}${how} at the bottom.`);
+    $("#wl-list").lastElementChild.scrollIntoView({block: "nearest"});
+  } catch (err) { wnote(err.message, "dn"); }
+};
 
 // ---------- command line, search, keys ----------
 let timer;
@@ -832,7 +1223,7 @@ cmd.addEventListener("keydown", e => {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { sug.hidden = true; cmd.value = ""; return show("GP"); }
   const typing = e.target.closest("input,textarea,select");
-  if (!typing && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) cmd.focus(); // type anywhere, like a terminal
+  if (!typing && !e.target.closest("#shipmap") && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) cmd.focus(); // map keys (+/-) stay with the map // type anywhere, like a terminal
 });
 document.addEventListener("click", e => { if (!e.target.closest(".box")) sug.hidden = true; });
 
@@ -845,7 +1236,7 @@ $("#ranges").replaceChildren(...Object.keys(RANGES).map(k => {
 setInterval(() => $("#clock").textContent = new Date().toLocaleString(), 1000);
 
 subscribe(); connect(); header(); side(); show("GP");
-setInterval(() => { header(); side(); if (["TOP", "CN", "WN"].includes(fn)) screens[fn](true); }, 30000); // the open news screen refreshes quietly, like the side panel
+setInterval(() => { header(); side(); if (["TOP", "CN", "WN", "SHIP"].includes(fn)) screens[fn](true); }, 30000); // the open news screen refreshes quietly, like the side panel
 </script>
 </body>
 </html>

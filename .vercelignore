@@ -1,0 +1,7 @@
+# never upload: local secrets/tokens, saved runtime data, third-party reference code, logs
+.env*
+data/
+amber-terminal/
+rea-work/
+server.log
+*.tmp
