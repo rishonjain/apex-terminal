@@ -986,9 +986,11 @@ def merge_vessels(locations, meta, now):
     return out
 
 
-AIS = bool(os.environ.get("AISSTREAM_API_KEY"))  # the key lives only in the environment; the relay process is the only thing that uses it
-AIS_RELAY = "http://127.0.0.1:8767"
-VESSEL_LIMIT = 20000  # the map draws this many at once; the relay keeps far more
+AIS_RELAY_REMOTE = os.environ.get("AIS_RELAY_URL", "").rstrip("/")  # hosted copies read ships from a relay running elsewhere (token-protected)
+AIS_RELAY_TOKEN = os.environ.get("AIS_RELAY_TOKEN", "")
+AIS = bool(os.environ.get("AISSTREAM_API_KEY")) or bool(AIS_RELAY_REMOTE)  # the key lives only in the relay process's environment
+AIS_RELAY = AIS_RELAY_REMOTE or "http://127.0.0.1:8767"
+VESSEL_LIMIT = int(os.environ.get("VESSEL_LIMIT", "20000"))  # the map draws this many at once; hosted copies use less (Vercel caps a response at ~4.5 MB)
 BBOX_RE = re.compile(r"^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$")
 
 
@@ -1029,9 +1031,12 @@ def global_vessels(bbox, q):
     if not AIS:
         return None, None
     try:
-        params = urllib.parse.urlencode({k: v for k, v in (("bbox", ",".join(map(str, bbox)) if bbox else ""), ("q", q or "")) if v})
-        with urllib.request.urlopen(f"{AIS_RELAY}/vessels?{params}", timeout=5) as r:
+        params = urllib.parse.urlencode({k: v for k, v in (("bbox", ",".join(map(str, bbox)) if bbox else ""), ("q", q or ""), ("limit", VESSEL_LIMIT)) if v})
+        req = urllib.request.Request(f"{AIS_RELAY}/vessels?{params}", headers={"Accept": "application/json", **({"Authorization": "Bearer " + AIS_RELAY_TOKEN} if AIS_RELAY_TOKEN else {})})
+        with urllib.request.urlopen(req, timeout=8 if AIS_RELAY_REMOTE else 5) as r:
             d = json.load(r)
+    except urllib.error.HTTPError as e:
+        return None, "The global AIS relay refused our token (check AIS_RELAY_TOKEN)" if e.code in (401, 403) else f"The global AIS relay answered with an error ({e.code})"
     except Exception:
         return None, "The global AIS relay isn't reachable yet; it may still be starting"
     st = d.get("state") or {}
@@ -1471,6 +1476,8 @@ if __name__ == "__main__":
     assert len(mv) == 2 and a["name"] == "NORDIC STAR" and a["category"] == "Tanker" and a["flag"] == "Finland" and a["draught"] == 9.2, a
     assert a["cog"] is None and a["heading"] is None and a["sog"] == 12.3 and a["length"] == 180 and a["beam"] == 30 and a["age"] == 10, a
     assert mv[1]["flag"] is None and mv[1]["category"] == "Other" and mv[1]["name"] is None
+    # ---- hosted relay settings ----
+    assert AIS_RELAY_REMOTE == "" or AIS_RELAY_REMOTE.startswith("https://") or AIS_RELAY_REMOTE.startswith("http://127.0.0.1"), "AIS_RELAY_URL must be https (or loopback)"
     # ---- global vessel feed: normalizing relay rows, merging feeds, queries ----
     rv = normalize_ais({"mmsi": 636017845, "lat": 26.5, "lon": 56.2, "sog": 12.5, "cog": 73, "heading": None, "navStat": 0, "type": 81, "name": "AQUADISIAC", "destination": "FUJAIRAH",
                         "eta": {"month": 11, "day": 21, "hour": 21, "minute": 0}, "ts": 1_000_000, "draught": 7.2, "length": 183, "beam": 32}, 1030)
@@ -1528,7 +1535,7 @@ if __name__ == "__main__":
         relays.append(subprocess.Popen(["node", str(HERE / "alpaca-relay.mjs")]))
     else:
         print("Alpaca off: set APCA_API_KEY_ID and APCA_API_SECRET_KEY to enable IEX real-time stocks")
-    if AIS:
+    if AIS and not AIS_RELAY_REMOTE:  # with AIS_RELAY_URL set the relay lives elsewhere; nothing to start here
         relays.append(subprocess.Popen(["node", str(HERE / "ais-relay.mjs")]))
     else:
         print("Global ships off: set AISSTREAM_API_KEY to add worldwide vessel tracking (Baltic only without it)")

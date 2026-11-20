@@ -2,16 +2,20 @@
 // server.py asks this process for vessels over loopback HTTP; the browser never talks to it and never sees the key.
 // The key comes only from the environment (AISSTREAM_API_KEY): never written to disk, never logged.
 // Started by server.py when the variable is set. Standalone: `node ais-relay.mjs` (Node 22+, global WebSocket).
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const PORT = 8767;
+const PORT = Number(process.env.PORT || process.env.AIS_RELAY_PORT || 8767); // hosts hand out PORT
+const HOST = process.env.AIS_RELAY_HOST || "127.0.0.1";                        // 0.0.0.0 in the container
+const TOKEN = process.env.AIS_RELAY_TOKEN || "";
+const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 const MAX_VESSELS = 300000;          // memory guard
 const STALE_MS = 24 * 3600e3;        // keep a ship's last known position for a day; the map dims it after an hour
 const MAX_RETURN = 20000;
-const DATA_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "data", "ais-vessels.json"); // positions only, never the key
+const DATA_FILE = process.env.AIS_DATA_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), "data", "ais-vessels.json"); // positions only, never the key
 
 const trim = s => (typeof s === "string" ? s.replace(/[@\s]+$/g, "").trim() : "") || undefined; // AIS pads text with spaces and '@'
 const num = v => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -63,6 +67,15 @@ export function applyMessage(table, m, now = Date.now()) {
   table.set(mmsi, v);
 }
 
+// "Authorization: Bearer <token>"; compared in constant time. No token configured = open (loopback only: see the startup guard).
+export function authorized(header, token) {
+  if (!token) return true;
+  const m = /^Bearer (.+)$/.exec(header || "");
+  if (!m) return false;
+  const a = Buffer.from(m[1]), b = Buffer.from(token);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 // Save and reload the table so coverage builds up across restarts. Atomic write: a crash can't leave half a file.
 export function saveTable(table, file = DATA_FILE, now = Date.now()) {
   const rows = [...table.values()].filter(v => v.lat !== undefined && now - (v.ts || 0) <= STALE_MS);
@@ -100,6 +113,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 function main() {
   const KEY = process.env.AISSTREAM_API_KEY;
   if (!KEY) { console.error("Set AISSTREAM_API_KEY"); process.exit(2); }
+  if (!LOOPBACK.has(HOST) && !TOKEN) { // the table is the whole point of this process: never serve it to the internet unauthenticated
+    console.error("Refusing to listen on " + HOST + " without AIS_RELAY_TOKEN"); process.exit(2);
+  }
   const table = new Map(), state = {connected: false, receiving: false, error: null, lastMessageAt: null, since: Date.now()};
   let ws, backoff = 1000, subscribedAt = 0;
 
@@ -139,13 +155,16 @@ function main() {
 
   http.createServer((req, res) => {
     const u = new URL(req.url, "http://x"), send = (code, body) => { res.writeHead(code, {"Content-Type": "application/json"}); res.end(JSON.stringify(body)); };
+    if (u.pathname === "/healthz") return send(200, {ok: true}); // for the host's health check: no data
+    if (u.pathname !== "/status" && u.pathname !== "/vessels") return send(404, {error: "not found"});
+    if (!authorized(req.headers.authorization, TOKEN)) return send(401, {error: "unauthorized"});
     if (u.pathname === "/status") return send(200, {...state, vessels: table.size});
-    if (u.pathname !== "/vessels") return send(404, {error: "not found"});
     let bbox = null;
     const raw = (u.searchParams.get("bbox") || "").split(",").map(Number);
     if (raw.length === 4 && raw.every(Number.isFinite)) bbox = raw;
-    send(200, {...query(table, {bbox, q: (u.searchParams.get("q") || "").slice(0, 60), limit: MAX_RETURN}), total: table.size, state});
-  }).listen(PORT, "127.0.0.1", () => console.log(`ais relay on 127.0.0.1:${PORT}`));
+    const limit = Math.min(Math.max(parseInt(u.searchParams.get("limit"), 10) || MAX_RETURN, 1), MAX_RETURN); // callers with smaller limits get smaller payloads
+    send(200, {...query(table, {bbox, q: (u.searchParams.get("q") || "").slice(0, 60), limit}), total: table.size, state});
+  }).listen(PORT, HOST, () => console.log(`ais relay on ${HOST}:${PORT}${TOKEN ? " (token required)" : ""}`));
 
   connect();
 }
