@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apex Terminal</title>
+<style>
+:root{--bg:#000;--fg:#ffb000;--dim:#8a6200;--line:#2a2000;--up:#2ecc71;--dn:#ff5c5c;--key:#0b2a66;--keyfg:#fff}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;height:100vh;display:grid;grid-template-rows:auto auto 1fr auto}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:6px 16px;border-bottom:1px solid var(--line)}
+input{background:#120d00;color:var(--fg);border:1px solid var(--dim);padding:6px 10px;font:inherit}
+#cmd{width:340px;text-transform:uppercase;border-color:var(--fg)}
+.box{position:relative}
+#suggest{position:absolute;top:100%;left:0;z-index:5;background:#0a0700;border:1px solid var(--dim);width:420px;margin:0;padding:0;list-style:none}
+#suggest li{padding:4px 8px;cursor:pointer}#suggest li:hover{background:#1a1400}
+button{background:none;color:var(--fg);border:1px solid var(--line);padding:3px 9px;font:inherit;cursor:pointer}
+button.on,button:hover{border-color:var(--fg)}
+#fkeys{display:flex;flex-wrap:wrap;gap:4px;padding:4px 16px;border-bottom:1px solid var(--line)}
+#fkeys button{background:var(--key);color:var(--keyfg);border:0;font-size:12px}
+#fkeys button.on{background:var(--fg);color:#000}
+main{display:grid;grid-template-columns:290px 1fr 290px;gap:1px;background:var(--line);min-height:0}
+section{background:var(--bg);padding:8px 12px;overflow:auto;min-height:0}
+h2{margin:12px 0 6px;font-size:12px;color:var(--dim);font-weight:400;letter-spacing:.1em}h2:first-child{margin-top:0}
+h3{margin:0 0 8px;font-size:14px;font-weight:400}
+table{width:100%;border-collapse:collapse}
+th{color:var(--dim);font-weight:400;text-align:right;border-bottom:1px solid var(--line)}th:first-child,th.l{text-align:left}
+td{padding:2px 4px 2px 0}td:not(:first-child){text-align:right;white-space:nowrap}td.l{text-align:left;white-space:normal}
+tr.click{cursor:pointer}tr.click:hover{background:#1a1400}
+.up{color:var(--up)}.dn{color:var(--dn)}.dim{color:var(--dim)}
+#center{display:grid;grid-template-rows:auto 1fr;gap:6px}
+#px{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}#px b{font-size:16px}
+.screen{min-height:300px;overflow:auto}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 24px}
+.kv{display:flex;justify-content:space-between;border-bottom:1px dotted var(--line);padding:2px 0}.kv span:first-child{color:var(--dim)}
+#news a{color:var(--fg);text-decoration:none}#news a:hover{text-decoration:underline}
+#news li{margin-bottom:8px}#news ul{padding-left:16px}
+form{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
+form input{width:70px}
+#GP,#BTST,#COMP{display:grid;grid-template-rows:auto auto 1fr}
+.chart{min-height:280px}
+svg{width:100%;height:90px}svg.spark{width:120px;height:24px;vertical-align:middle}
+#help td:first-child{width:180px}
+@keyframes fu{from{background:#1e5a2e}}@keyframes fd{from{background:#6a1e1e}}.fu{animation:fu 1s}.fd{animation:fd 1s}
+#live{padding:0 6px;border:1px solid var(--line)}
+.bar{display:flex;height:10px;margin:6px 0 10px}.bar span{display:block}
+#eqs-form select,#eqs-form input{font-size:12px}#eqs-form select{background:#120d00;color:var(--fg);border:1px solid var(--dim);padding:5px;font:inherit;max-width:150px}
+.nl{display:grid;grid-template-columns:44px 96px 1fr;gap:8px;padding:2px 0;border-bottom:1px dotted var(--line)}.nl .src{color:var(--dim)}.fresh{color:#000;background:var(--fg);padding:0 3px;font-size:10px;margin-left:4px}
+.nrow{font-size:12px;margin-bottom:7px;line-height:1.35}.nrow a{color:var(--fg);text-decoration:none}.nrow a:hover{text-decoration:underline}
+.screen a{color:var(--fg)}.itm{background:#1a1400}#OMON table{font-size:12px}#OMON th,#OMON td{white-space:nowrap;padding-right:8px}#WIRP th,#COT th,#CBRT th{white-space:nowrap}#opt-exp{margin:4px 0}
+footer{padding:4px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:11px}
+@media(max-width:900px){body{height:auto}main{grid-template-columns:1fr}.chart{height:340px}#cmd{width:80vw}#suggest{width:90vw}}
+</style>
+</head>
+<body>
+<header>
+  <b>APEX</b><span class="dim">TERMINAL</span>
+  <div class="box">
+    <input id="cmd" placeholder="AAPL DES · WEI · ECO · COMP NVDA AMD · HELP" autocomplete="off" autofocus aria-label="Command line" aria-controls="suggest">
+    <ul id="suggest" role="listbox" hidden></ul>
+  </div>
+  <span id="clock" class="dim"></span><span id="feed" class="dim" title="Streaming quotes from Yahoo (unofficial)">○ CONNECTING</span>
+</header>
+<nav id="fkeys" aria-label="Functions"></nav>
+<main>
+  <section>
+    <h2>WATCHLIST</h2><table id="watch"></table>
+    <h2 id="port-h">PORTFOLIO</h2>
+    <form id="pf-add"><input name="s" placeholder="SYM" aria-label="Symbol" required><input name="q" type="number" step="any" placeholder="qty" aria-label="Quantity" required><input name="c" type="number" step="any" placeholder="cost" aria-label="Cost per share" required><button>Add</button></form>
+    <table id="pf"></table>
+    <div id="pf-total"></div>
+  </section>
+  <section id="center">
+    <div id="px"></div>
+    <div>
+      <div id="GP" class="screen"><div id="ranges"></div><div></div><div id="chart" class="chart"></div></div>
+      <div id="DES" class="screen" hidden></div>
+      <div id="FA" class="screen" hidden></div>
+      <div id="CN" class="screen" hidden><div id="news"></div></div>
+      <div id="BTST" class="screen" hidden>
+        <form id="bt-form">SMA crossover: fast <input name="fast" type="number" value="50" min="2" aria-label="Fast SMA"> slow <input name="slow" type="number" value="200" max="250" aria-label="Slow SMA"> <button>Run 5Y</button></form>
+        <div id="bt-stats"></div><div id="btchart" class="chart"></div>
+      </div>
+      <div id="WEI" class="screen" hidden></div>
+      <div id="ECO" class="screen" hidden></div>
+      <div id="TOP" class="screen" hidden>
+        <div id="top-groups"></div>
+        <form id="top-form"><input name="q" style="width:240px" placeholder="filter headlines (e.g. Fed, NVDA)" aria-label="Filter headlines" autocomplete="off"></form>
+        <div id="top-out"></div>
+      </div>
+      <div id="EQS" class="screen" hidden>
+        <form id="eqs-form">
+          <input name="preset" style="width:200px" placeholder="MEGA TECH US GAINERS" aria-label="Preset words" autocomplete="off">
+          <select name="sector" aria-label="Sector"><option value="">any sector</option></select>
+          <select name="country" aria-label="Country"><option value="">any country</option></select>
+          <input name="capMin" placeholder="cap min 10B" aria-label="Market cap minimum"><input name="capMax" placeholder="cap max" aria-label="Market cap maximum">
+          <input name="priceMin" placeholder="price min" aria-label="Price minimum"><input name="priceMax" placeholder="price max" aria-label="Price maximum">
+          <input name="chgMin" placeholder="chg % min" aria-label="Change minimum"><input name="chgMax" placeholder="chg % max" aria-label="Change maximum">
+          <input name="volMin" placeholder="vol min" aria-label="Volume minimum">
+          <select name="sort" aria-label="Sort by"><option value="">sort: preset / market cap</option><option value="marketCap">market cap</option><option value="changePct">change %</option><option value="volume">volume</option><option value="price">price</option><option value="ticker">ticker</option></select>
+          <select name="dir" aria-label="Direction"><option value="">default</option><option value="desc">desc</option><option value="asc">asc</option></select>
+          <button>Screen</button>
+        </form>
+        <p class="dim">Presets: MEGA LARGE MID SMALL MICRO · TECH FINANCE HEALTH ENERGY INDUSTRIALS UTILITIES STAPLES DISCRETIONARY MATERIALS TELECOM REALESTATE · US · GAINERS LOSERS ACTIVE</p>
+        <div id="eqs-out"></div>
+      </div>
+      <div id="ERN" class="screen" hidden>
+        <form id="ern-form"><button type="button" id="ern-prev" aria-label="Previous day">◀</button><input name="d" type="date" style="width:150px" aria-label="Date"><button type="button" id="ern-next" aria-label="Next day">▶</button></form>
+        <div id="ern-out"></div>
+      </div>
+      <div id="WN" class="screen" hidden></div>
+      <div id="EE" class="screen" hidden></div>
+      <div id="ANR" class="screen" hidden></div>
+      <div id="DVD" class="screen" hidden></div>
+      <div id="BTMM" class="screen" hidden></div>
+      <div id="AUCT" class="screen" hidden></div>
+      <div id="CAL" class="screen" hidden></div>
+      <div id="FIL" class="screen" hidden></div>
+      <div id="INSD" class="screen" hidden></div>
+      <div id="HDS" class="screen" hidden></div>
+      <div id="OMON" class="screen" hidden></div>
+      <div id="WIRP" class="screen" hidden></div>
+      <div id="CBRT" class="screen" hidden></div>
+      <div id="COT" class="screen" hidden></div>
+      <div id="CMDT" class="screen" hidden></div>
+      <div id="GC" class="screen" hidden><h3>US Treasury par yield curve <span id="gc-date" class="dim"></span></h3><svg id="gc-svg" viewBox="0 0 560 160" style="height:180px" role="img" aria-label="Treasury yield curve"></svg><table id="gc-table"></table></div>
+      <div id="MOST" class="screen" hidden><div id="most-tabs"></div><table id="most"></table></div>
+      <div id="COMP" class="screen" hidden><form id="comp-form"><input name="s" style="width:320px" placeholder="AAPL MSFT NVDA ^GSPC" aria-label="Symbols to compare"><button>Compare 1Y</button></form><div id="comp-legend"></div><div id="compchart" class="chart"></div></div>
+      <div id="HELP" class="screen" hidden><table id="help"></table></div>
+    </div>
+  </section>
+  <section>
+    <h2>TOP NEWS <a href="#" id="news-more" style="color:var(--dim)">more ›</a></h2><div id="topnews"><span class="dim">Loading…</span></div>
+    <h2>UST YIELD CURVE <span id="yc-date" class="dim"></span></h2><svg id="yc" viewBox="0 0 280 90" role="img" aria-label="Treasury yield curve"></svg><table id="yields"></table>
+    <h2>FX (USD BASE)</h2><table id="fx"></table>
+  </section>
+</main>
+<footer id="status">Delayed/unofficial data. Not for trading decisions.</footer>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="/pricing.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const WATCH = ["^GSPC","^DJI","^IXIC","^RUT","^VIX","^TNX","ANT","NVDA","PLTR","GOOGL","AMZN","MSFT","TSLA","META","AMD","MU","SMH","SOXX","VOO","AAPL","GC=F","CL=F","EURUSD=X","SQQQ","ARXS","ARM","CQTM","IREN","NBIS","ARKK","NCLD","SHLD"];
+const WEI = {
+  "AMERICAS": ["^GSPC","^DJI","^IXIC","^RUT","^GSPTSE","^BVSP","^MXX"],
+  "EMEA": ["^STOXX50E","^FTSE","^GDAXI","^FCHI","^IBEX","FTSEMIB.MI","^SSMI"],
+  "ASIA/PACIFIC": ["^N225","^HSI","000001.SS","^KS11","^TWII","^AXJO","^BSESN","^NSEI"],
+};
+const RANGES = {"1D":["1d","1m"],"5D":["5d","15m"],"1M":["1mo","1d"],"6M":["6mo","1d"],"1Y":["1y","1d"],"5Y":["5y","1wk"]};
+const FUNCS = {
+  GP: "Price chart", DES: "Company description & valuation", FA: "Financial analysis (annual)", CN: "Company news",
+  BTST: "Strategy backtest", COMP: "Compare securities (COMP AAPL MSFT …)", WEI: "World equity indices",
+  ECO: "US economic releases", GC: "Treasury yield curve",
+  FIL: "SEC filings", INSD: "Insider transactions", HDS: "Holders: institutions & funds", OMON: "Options monitor (chains)",
+  TOP: "Top news: ALL, WIRE, TECH, ECON, POLICY", WN: "News about your watchlist & portfolio", EQS: "Equity screener (every US stock)", ERN: "Earnings calendar by day", EE: "Earnings estimates & surprises", ANR: "Analyst ratings & price targets",
+  DVD: "Dividends, yield & next ex-date", BTMM: "US money markets (SOFR, EFFR, bills)", AUCT: "Treasury auctions", CAL: "Economic calendar (5 days)",
+  WIRP: "Fed rate path priced by futures", CBRT: "Central bank policy rates", COT: "CFTC speculator positioning", CMDT: "Commodities board", MOST: "Most active / gainers / losers", PORT: "Portfolio", HELP: "Function list",
+};
+const NEEDS_SYM = new Set(["GP", "DES", "FA", "CN", "BTST", "FIL", "INSD", "HDS", "OMON", "EE", "ANR", "DVD"]);
+const CMDT = {"ENERGY": ["CL=F","BZ=F","NG=F","RB=F","HO=F"], "METALS": ["GC=F","SI=F","HG=F","PL=F","PA=F"], "GRAINS": ["ZC=F","ZW=F","ZS=F"],
+  "SOFTS": ["KC=F","SB=F","CC=F","CT=F"], "LIVESTOCK": ["LE=F","HE=F"]};
+const NOISE = new Set(["US", "EQUITY", "EQ", "INDEX", "CURNCY", "COMDTY", "GO", "<GO>"]); // tolerate typed yellow-key suffixes
+const COLORS = ["#ffb000", "#4fc3f7", "#2ecc71", "#ff5c5c", "#ce93d8", "#ffffff"];
+let sym = "AAPL", rk = "1D", fn = "GP", lastBar = null, wl = {}, ticks = {}, lastTickAt = 0;
+let alpacaOn = false, alpacaStatus = "off", es, esKey = "", iex = {}, prevClose = {}, lastClose = {}; // iex[sym] = ms of last IEX trade
+
+const get = async u => { const r = await fetch(u), d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; };
+const num = (n, d = 2) => n == null ? "–" : Number(n).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+const big = n => n == null ? "–" : Math.abs(n) >= 1e12 ? num(n / 1e12, 2) + "T" : Math.abs(n) >= 1e9 ? num(n / 1e9, 1) + "B" : Math.abs(n) >= 1e6 ? num(n / 1e6, 1) + "M" : num(n);
+const dir = n => n >= 0 ? "up" : "dn";
+const note = m => $("#status").textContent = m;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+function row(cells, onclick, tag = "td") { // textContent only: upstream text is untrusted
+  const tr = el("tr");
+  for (const [t, c] of cells) {
+    if (t instanceof Node) { const td = el(tag, null, c); td.append(t); tr.append(td); } else tr.append(el(tag, t, c));
+  }
+  if (onclick) { tr.className = "click"; tr.onclick = onclick; }
+  return tr;
+}
+const fill = (sel, rows) => $(sel).replaceChildren(...rows);
+const pct = n => n == null ? "–" : num(n * 100, 1) + "%"; // Yahoo ownership figures are fractions
+const link = (text, url) => { // only https links from upstream data are made clickable
+  if (!/^https:\/\//.test(url || "")) return el("span", text);
+  const a = el("a", text); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; return a;
+};
+const signed = (n, d = 0) => n == null ? "–" : (n > 0 ? "+" : "") + num(n, d);
+const kv = (k, v, cls) => { const d = el("div", null, "kv"); d.append(el("span", k), el("span", v, cls)); return d; };
+const loading = sel => $(sel).replaceChildren(el("span", "Loading…", "dim"));
+const fail = (sel, e) => $(sel).replaceChildren(el("span", e.message, "dn"));
+function spark(values, w, h) { // numbers only -> safe to build as markup
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), line = document.createElementNS(ns, "polyline");
+  const lo = Math.min(...values), hi = Math.max(...values), n = values.length;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  line.setAttribute("points", values.map((v, i) => `${2 + i * (w - 4) / Math.max(n - 1, 1)},${h - 2 - (hi === lo ? .5 : (v - lo) / (hi - lo)) * (h - 4)}`).join(" "));
+  line.setAttribute("fill", "none"); line.setAttribute("stroke", "#ffb000"); line.setAttribute("stroke-width", "1.5");
+  svg.append(line); return svg;
+}
+const store = { // per-browser convenience only
+  get: () => { try { return JSON.parse(localStorage.getItem("pf") || "[]"); } catch { return []; } },
+  set: v => { try { localStorage.setItem("pf", JSON.stringify(v)); } catch {} },
+};
+
+const theme = {autoSize: true, layout: {background: {color: "#000"}, textColor: "#ffb000"}, grid: {vertLines: {color: "#1a1400"}, horzLines: {color: "#1a1400"}}, timeScale: {timeVisible: true}};
+const chart = LightweightCharts.createChart($("#chart"), theme);
+const series = chart.addCandlestickSeries({upColor: "#2ecc71", downColor: "#ff5c5c", borderVisible: false, wickUpColor: "#2ecc71", wickDownColor: "#ff5c5c"});
+const btChart = LightweightCharts.createChart($("#btchart"), theme);
+const btStrat = btChart.addLineSeries({color: "#ffb000", lineWidth: 2, title: "SMA"});
+const btHold = btChart.addLineSeries({color: "#8a6200", lineWidth: 1, title: "Hold"});
+const compChart = LightweightCharts.createChart($("#compchart"), {...theme, rightPriceScale: {mode: 2}}); // mode 2 = percentage
+let compSeries = [];
+// charts on hidden screens (or before layout settles) fit at width 0; re-fit once they get real size
+for (const [c, sel] of [[chart, "#chart"], [btChart, "#btchart"], [compChart, "#compchart"]])
+  new ResizeObserver(() => c.timeScale().fitContent()).observe($(sel));
+
+// ---------- header quote ----------
+async function header() {
+  const [rng, iv] = RANGES[rk];
+  try {
+    const d = await get(`/api/chart?symbol=${encodeURIComponent(sym)}&range=${rng}&interval=${iv}`);
+    series.setData(d.candles); chart.timeScale().fitContent();
+    lastBar = d.candles[d.candles.length - 1] || null;
+    prevClose[d.symbol] = d.prev; lastClose[d.symbol] = d.price;
+    const day = await get(`/api/quotes?symbols=${encodeURIComponent(sym)}`).then(q => q[0]).catch(() => ({}));
+    const last = el("b", num(d.price)); last.id = "px-last"; last.dataset.v = d.price;
+    const live = el("span", "", "dim"); live.id = "live"; live.hidden = true;
+    $("#px").replaceChildren(el("b", d.symbol), el("span", d.name), last, el("span", d.currency || "", "dim"),
+      el("span", day.pct == null ? "" : `${day.session === "regular" ? "today" : "close"} ${num(day.pct)}%`, dir(day.pct)), live,
+      el("span", `${rk} ${num(d.pct)}%`, dir(d.pct)), el("span", `52w ${num(d.low52)}–${num(d.high52)}`, "dim"));
+    if (day.ext_price != null) showLive({id: sym, price: day.ext_price, changePercent: day.ext_pct, marketHours: day.ext_session === "pre" ? 0 : 2, time: day.ext_time * 1000});
+    if (ticks[sym]) onTick(ticks[sym]);
+    subscribe();
+    note(`Updated ${new Date().toLocaleTimeString()}`);
+  } catch (e) { note(`${sym}: ${e.message}`); }
+}
+
+// ---------- screens ----------
+const screens = {
+  GP() {},
+  async DES() {
+    loading("#DES");
+    try {
+      const d = await get(`/api/des?symbol=${encodeURIComponent(sym)}`), v = d.valuation;
+      const c = el("div", null, "cols");
+      c.append(kv("Name", d.longName), kv("Type", d.type || "–"), kv("Exchange", d.exchange || "–"), kv("Sector", d.sector || "–"),
+        kv("Industry", d.industry || "–"), kv("Currency", d.currency || "–"),
+        kv("Last", num(d.price)), kv("Change", `${num(d.pct)}%`, dir(d.pct)), kv("Volume", big(d.volume)),
+        kv("52w high", num(d.high52)), kv("52w low", num(d.low52)),
+        kv("52w position", d.high52 > d.low52 ? `${num((d.price - d.low52) / (d.high52 - d.low52) * 100, 0)}%` : "–"),
+        kv("Market cap", big(v.MarketCap)), kv("P/E (ttm)", num(v.PeRatio)), kv("Forward P/E", num(v.ForwardPeRatio)),
+        kv("P/S", num(v.PsRatio)), kv("P/B", num(v.PbRatio)), kv("EV/EBITDA", num(v.EnterprisesValueEBITDARatio)));
+      $("#DES").replaceChildren(el("h3", `${d.symbol} · ${d.longName}`), c);
+    } catch (e) { fail("#DES", e); }
+  },
+  async FA() {
+    loading("#FA");
+    try {
+      const d = await get(`/api/financials?symbol=${encodeURIComponent(sym)}`);
+      if (!d.years.length) return $("#FA").replaceChildren(el("span", `No annual financials for ${sym}.`, "dim"));
+      const t = el("table");
+      t.append(row([[`${d.symbol} annual`], ...d.years.map(y => [y])], null, "th"),
+        ...d.rows.map(r => row([[r.item.replace(/([a-z])([A-Z])/g, "$1 $2")], ...r.values.map(v => [r.item === "DilutedEPS" ? num(v) : big(v)])])));
+      $("#FA").replaceChildren(t, el("p", "Source: Yahoo fundamentals timeseries (unofficial).", "dim"));
+    } catch (e) { fail("#FA", e); }
+  },
+  async CN(quiet) {
+    if (!quiet) loading("#news");
+    try {
+      const d = await get(`/api/news?symbol=${encodeURIComponent(sym)}`);
+      $("#news").replaceChildren(el("p", `${sym}: ${d.items.length} headlines · Yahoo Finance's ticker feed plus mentions across ${d.sources} of ${d.of} feeds`, d.missed.length ? "dn" : "dim"),
+        ...(d.items.length ? newsRows(d.items) : [el("span", "No news.", "dim")]));
+    } catch (e) { if (!quiet) fail("#news", e); }
+  },
+  BTST: () => runBacktest(),
+  WEI: () => board("#WEI", "World equity indices", WEI),
+  CMDT: () => board("#CMDT", "Commodities (front-month futures)", CMDT),
+  async FIL() {
+    loading("#FIL");
+    try {
+      const d = await get(`/api/filings?symbol=${encodeURIComponent(sym)}`);
+      if (!d.length) return $("#FIL").replaceChildren(el("span", `No filings for ${sym}.`, "dim"));
+      const t = el("table");
+      t.append(row([["DATE", "l"], ["FORM", "l"], ["DESCRIPTION", "l"]], null, "th"),
+        ...d.map(f => row([[f.date, "l"], [f.type, "l"], [link(f.title || f.type, f.url), "l"]])));
+      $("#FIL").replaceChildren(el("h3", `${sym} · SEC filings`), t, el("p", "Documents are hosted by Yahoo from SEC EDGAR filings.", "dim"));
+    } catch (e) { fail("#FIL", e); }
+  },
+  async INSD() {
+    loading("#INSD");
+    try {
+      const d = await get(`/api/insiders?symbol=${encodeURIComponent(sym)}`);
+      if (!d.length) return $("#INSD").replaceChildren(el("span", `No insider transactions for ${sym}.`, "dim"));
+      const sum = k => d.filter(x => x.kind === k).reduce((a, x) => a + (x.value || 0), 0);
+      const t = el("table");
+      t.append(row([["DATE", "l"], ["INSIDER", "l"], ["ROLE", "l"], ["TRANSACTION", "l"], ["SHARES"], ["VALUE"]], null, "th"),
+        ...d.map(x => row([[x.date || "–", "l"], [x.name || "–", "l"], [x.relation || "–", "l"],
+          [x.text || "–", "l " + (x.kind === "sell" ? "dn" : x.kind === "buy" ? "up" : "dim")], [big(x.shares)], [big(x.value)]])));
+      $("#INSD").replaceChildren(el("h3", `${sym} · insider transactions`),
+        el("p", `Listed purchases ${big(sum("buy"))} · sales ${big(sum("sell"))}. Gifts, awards and option exercises are shown but not counted.`, "dim"), t);
+    } catch (e) { fail("#INSD", e); }
+  },
+  async HDS() {
+    loading("#HDS");
+    try {
+      const d = await get(`/api/holders?symbol=${encodeURIComponent(sym)}`);
+      const c = el("div", null, "cols");
+      c.append(kv("Held by insiders", pct(d.insiders_pct)), kv("Held by institutions", pct(d.institutions_pct)),
+        kv("Institutions, % of float", pct(d.institutions_float_pct)), kv("Institutions holding", d.institutions_count == null ? "–" : num(d.institutions_count, 0)));
+      const tbl = (title, list) => {
+        const t = el("table");
+        t.append(row([[title, "l"], ["% HELD"], ["SHARES"], ["VALUE"], ["CHG"], ["AS OF"]], null, "th"),
+          ...list.map(h => row([[h.name || "–", "l"], [pct(h.pct)], [big(h.shares)], [big(h.value)], [h.chg == null ? "–" : num(h.chg * 100, 2) + "%", h.chg == null ? "" : dir(h.chg)], [h.date || "–"]])));
+        return t;
+      };
+      $("#HDS").replaceChildren(el("h3", `${sym} · holders`), c, el("h2", "TOP INSTITUTIONS"), tbl("HOLDER", d.institutions), el("h2", "TOP FUNDS"), tbl("FUND", d.funds));
+    } catch (e) { fail("#HDS", e); }
+  },
+  OMON: () => loadOptions(null),
+  async WIRP() {
+    loading("#WIRP");
+    try {
+      const d = await get("/api/fomc"), base = d.policy_rate, t = el("table");
+      t.append(row([["MONTH", "l"], ["CONTRACT", "l"], ["PRICE"], ["IMPLIED %"], ["VS POLICY (bp)"], ["25bp MOVES"], ["1D (bp)"]], null, "th"),
+        ...d.contracts.map(c => {
+          const bp = base == null ? null : (c.rate - base) * 100, day = c.prev_rate == null ? null : (c.rate - c.prev_rate) * 100;
+          return row([[c.month, "l"], [c.symbol.replace(".CBT", ""), "l"], [num(c.price, 3)], [num(c.rate, 3)], [signed(bp, 0)], [bp == null ? "–" : signed(bp / 25, 1)], [signed(day, 1)]]);
+        }));
+      $("#WIRP").replaceChildren(el("h3", `Fed funds futures path · policy rate ${base == null ? "–" : num(base, 3) + "%"}`),
+        d.contracts.length > 1 ? spark(d.contracts.map(c => c.rate), 560, 90) : "", t,
+        el("p", "Implied rate = 100 − price on CBOT 30-day fed funds futures. Each contract is a monthly average, so this is not a meeting-by-meeting probability. Positive = hikes priced vs the current policy rate.", "dim"));
+    } catch (e) { fail("#WIRP", e); }
+  },
+  async CBRT() {
+    loading("#CBRT");
+    try {
+      const d = await get("/api/cbrates"), t = el("table");
+      t.append(row([["COUNTRY", "l"], ["POLICY RATE"], ["LAST CHANGE"], ["PRIOR"], ["CHG (bp)"], ["AS OF"]], null, "th"),
+        ...d.map(c => { const bp = c.prior == null ? null : (c.rate - c.prior) * 100;
+          return row([[c.name, "l"], [num(c.rate, 2) + "%"], [c.changed || "> 18M ago"], [c.prior == null ? "–" : num(c.prior, 2) + "%"], [signed(bp, 0), bp == null ? "" : dir(bp)], [c.date]]); }));
+      $("#CBRT").replaceChildren(el("h3", "Central bank policy rates"), t, el("p", "Source: Bank for International Settlements. Changes are looked up over the last ~18 months.", "dim"));
+    } catch (e) { fail("#CBRT", e); }
+  },
+  async COT() {
+    loading("#COT");
+    try {
+      const d = await get("/api/cot"), t = el("table");
+      for (const g of [...new Set(d.map(x => x.group))]) {
+        t.append(row([[g.toUpperCase(), "l"], ["NET"], ["WEEK CHG"], ["NET % OI"], ["12 WEEKS"]], null, "th"));
+        for (const x of d.filter(x => x.group === g))
+          t.append(row([[x.name, "l"], [num(x.net, 0), dir(x.net)], [signed(x.chg, 0), dir(x.chg)], [num(x.net_pct_oi, 1) + "%"], [spark(x.history, 100, 22)]]));
+      }
+      $("#COT").replaceChildren(el("h3", `Speculator positioning · as of ${d[0] ? d[0].date : "–"}`), t,
+        el("p", "CFTC Commitments of Traders, legacy futures-only, non-commercial net (long − short). Positions are as of Tuesday and published the following Friday.", "dim"));
+    } catch (e) { fail("#COT", e); }
+  },
+  TOP: quiet => loadTop(quiet),
+  async WN(quiet) {
+    if (!quiet) loading("#WN");
+    try {
+      const syms = [...new Set([...WATCH, ...store.get().map(p => p.s)])].filter(x => /^[A-Z]{1,5}$/.test(x)); // plain tickers; indices and futures never appear in headlines
+      const d = await get(`/api/news?group=ALL&watch=${encodeURIComponent(syms.join(","))}`);
+      $("#WN").replaceChildren(el("h3", "News about your watchlist & portfolio"),
+        el("p", `${d.items.length} headlines mention one of ${syms.length} tickers or their company names · from ${d.sources} of ${d.of} feeds`, d.missed.length ? "dn" : "dim"),
+        ...(d.items.length ? newsRows(d.items) : [el("span", "Nothing right now.", "dim")]));
+    } catch (e) { if (!quiet) fail("#WN", e); } // a failed background refresh keeps the headlines already on screen
+  },
+  EQS: () => runEqs(),
+  ERN: () => loadErn(),
+  async EE() {
+    loading("#EE");
+    try {
+      const d = await get(`/api/ee?symbol=${encodeURIComponent(sym)}`);
+      const est = (title, rows) => {
+        const t = el("table");
+        t.append(row([[title, "l"], ["CONSENSUS"], ["HIGH"], ["LOW"], ["# EST"], ["UP 4W"], ["DOWN 4W"]], null, "th"),
+          ...rows.map(r => row([[r.period || "–", "l"], [num(r.consensus)], [num(r.high)], [num(r.low)], [num(r.estimates, 0)], [num(r.up, 0)], [num(r.down, 0)]])));
+        return t;
+      };
+      const sur = el("table");
+      sur.append(row([["QUARTER", "l"], ["REPORTED", "l"], ["EPS"], ["CONSENSUS"], ["SURPRISE %"], ["RESULT"]], null, "th"),
+        ...d.surprises.map(r => row([[r.period || "–", "l"], [r.reported || "–", "l"], [num(r.eps)], [num(r.consensus)], [r.surprisePct == null ? "–" : num(r.surprisePct) + "%", r.surprisePct == null ? "" : dir(r.surprisePct)], [r.beat || "–", r.beat === "Beat" ? "up" : r.beat === "Missed" ? "dn" : ""]])));
+      $("#EE").replaceChildren(el("h3", `${d.symbol} · earnings estimates`), el("p", `${d.nextReport || ""} ${d.note || ""}`.trim(), "dim"),
+        est("QUARTERLY EPS", d.quarterly), el("h2", "ANNUAL"), est("YEARLY EPS", d.yearly), el("h2", "LAST REPORTED QUARTERS"), sur,
+        el("p", "Zacks consensus via Nasdaq. EPS is Zacks-adjusted, so it can differ from reported GAAP EPS.", "dim"));
+    } catch (e) { fail("#EE", e); }
+  },
+  async ANR() {
+    loading("#ANR");
+    try {
+      const d = await get(`/api/anr?symbol=${encodeURIComponent(sym)}`), total = d.analysts || 0;
+      const c = el("div", null, "cols");
+      c.append(kv("Consensus", d.consensus || "–"), kv("Analysts", total ? num(total, 0) : "–"), kv("Last price", num(d.price)),
+        kv("Target low / mean / high", `${num(d.low)} / ${num(d.mean)} / ${num(d.high)}`),
+        kv("Upside to mean target", d.upsidePct == null ? "–" : `${num(d.upsidePct)}%`, d.upsidePct == null ? "" : dir(d.upsidePct)));
+      const bar = el("div", null, "bar");
+      for (const [n, color] of [[d.buy, "var(--up)"], [d.hold, "var(--dim)"], [d.sell, "var(--dn)"]]) {
+        const sp = el("span"); sp.style.width = `${total ? (n || 0) / total * 100 : 0}%`; sp.style.background = color; bar.append(sp);
+      }
+      const hist = el("table");
+      hist.append(row([["MONTH", "l"], ["BUY"], ["HOLD"], ["SELL"], ["CONSENSUS"], ["MEAN TARGET"]], null, "th"),
+        ...[...d.history].reverse().slice(0, 12).map(h => row([[h.date || "–", "l"], [num(h.buy, 0)], [num(h.hold, 0)], [num(h.sell, 0)], [h.consensus || "–"], [num(h.meanTarget)]])));
+      const parts = [el("h3", `${d.symbol} · analyst ratings`), c, bar, el("p", `Buy ${d.buy ?? "–"} · Hold ${d.hold ?? "–"} · Sell ${d.sell ?? "–"}`, "dim"), hist];
+      if (d.changes.length) parts.push(el("h2", "RECENT UPGRADES / DOWNGRADES"), ...d.changes.map(x => el("div", Object.values(x).filter(v => typeof v !== "object").join(" · "))));
+      if (d.firms.length) parts.push(el("h2", "FIRMS COVERING"), el("p", d.firms.join(", "), "dim"));
+      parts.push(el("p", "Analyst consensus via Nasdaq (Zacks). Analyst-by-analyst detail is paid data.", "dim"));
+      $("#ANR").replaceChildren(...parts);
+    } catch (e) { fail("#ANR", e); }
+  },
+  async DVD() {
+    loading("#DVD");
+    try {
+      const d = await get(`/api/dvd?symbol=${encodeURIComponent(sym)}`), c = el("div", null, "cols"), usd = n => n == null ? "–" : num(n, n < 1 ? 4 : 2);
+      c.append(kv("Frequency", d.frequency), kv("Last dividend", usd(d.lastAmount)), kv("Last ex-date", d.lastExDate || "–"),
+        kv("Next ex-date", d.nextExDate || "–"), kv("Next payment", d.nextPayDate || "–"), kv("Indicated annual", usd(d.indicatedAnnual)),
+        kv("Yield (indicated)", d.yieldPct == null ? "–" : num(d.yieldPct) + "%"), kv("Trailing 12m", usd(d.trailing12m)),
+        kv("Yield (trailing)", d.trailingYieldPct == null ? "–" : num(d.trailingYieldPct) + "%"), kv("Price", num(d.price)));
+      const t = el("table");
+      t.append(row([["EX-DATE", "l"], ["AMOUNT"], ["TYPE", "l"], ["RECORD", "l"], ["PAID", "l"]], null, "th"),
+        ...d.history.slice(0, 24).map(h => row([[h.exDate, "l"], [usd(h.amount)], [h.type || "Cash", "l"], [h.record || "–", "l"], [h.paid || "–", "l"]])));
+      $("#DVD").replaceChildren(el("h3", `${d.symbol} · dividends`), c, el("h2", "HISTORY"), t, el("p", `${d.source}. Yield = latest regular dividend × payments a year ÷ price.`, "dim"));
+    } catch (e) { fail("#DVD", e); }
+  },
+  async BTMM() {
+    loading("#BTMM");
+    try {
+      const d = await get("/api/btmm");
+      const tbl = (title, rows, extra) => {
+        const t = el("table");
+        t.append(row([[title, "l"], ["RATE"], ["CHG (bp)"], ["AS OF"], ...(extra ? [["", "l"]] : [])], null, "th"),
+          ...rows.map(r => r.error ? row([[r.name, "l"], ["n/a", "dn"], [""], [""]])
+            : row([[r.name, "l"], [num(r.rate, 3) + "%"], [signed(r.changeBp, 0), r.changeBp == null ? "" : dir(r.changeBp)], [r.date || "–"], ...(extra ? [[r.note || "", "l dim"]] : [])])));
+        return t;
+      };
+      $("#BTMM").replaceChildren(el("h3", "US money markets"), tbl("OVERNIGHT FUNDING", d.funding, true), el("h2", "TREASURY BILLS (bond-equivalent yield)"), tbl("BILLS", d.bills),
+        el("h2", "BENCHMARK NOTES"), tbl("NOTES", d.notes),
+        el("p", "NY Fed reference rates (published each morning for the previous business day); US Treasury daily tables (each evening).", "dim"));
+    } catch (e) { fail("#BTMM", e); }
+  },
+  async AUCT() {
+    loading("#AUCT");
+    try {
+      const d = await get("/api/auct"), usd = n => n == null ? "–" : big(n);
+      const up = el("table"), rc = el("table");
+      up.append(row([["AUCTION", "l"], ["SECURITY", "l"], ["OFFERING"], ["ISSUE", "l"], ["MATURITY", "l"]], null, "th"),
+        ...d.upcoming.map(r => row([[r.auction, "l"], [r.name + (r.reopening ? " (reopening)" : ""), "l"], [usd(r.offering)], [r.issue || "–", "l"], [r.maturity || "–", "l"]])));
+      rc.append(row([["AUCTION", "l"], ["SECURITY", "l"], ["HIGH RATE"], ["TYPE", "l"], ["BID/COVER"], ["ACCEPTED"]], null, "th"),
+        ...d.recent.slice(0, 40).map(r => row([[r.auction, "l"], [r.name + (r.reopening ? " (reopening)" : ""), "l"], [r.rate == null ? "–" : num(r.rate, 3) + "%"], [r.rateKind || "", "l dim"], [num(r.bidToCover)], [usd(r.accepted)]])));
+      $("#AUCT").replaceChildren(el("h3", "Treasury auctions"), d.partial ? el("p", `Couldn't load the ${d.partial} list this time.`, "dn") : "", el("h2", "UPCOMING"), up, el("h2", "RECENT RESULTS (30 days)"), rc,
+        el("p", "TreasuryDirect, refreshed hourly. Results post minutes after each auction closes.", "dim"));
+    } catch (e) { fail("#AUCT", e); }
+  },
+  async CAL() {
+    loading("#CAL");
+    try {
+      const d = await get("/api/cal"), t = el("table");
+      let day = "";
+      for (const r of d.rows) {
+        if (r.day !== day) { day = r.day; t.append(row([[new Date(day + "T12:00:00Z").toUTCString().slice(0, 16), "l"], ["TIME ET"], ["ACTUAL"], ["CONSENSUS"], ["PREVIOUS"]], null, "th")); }
+        t.append(row([[`${r.country || ""} · ${r.event || ""}`, "l"], [r.time || "all day"], [r.actual || "–", r.actual ? "up" : "dim"], [r.consensus || "–"], [r.previous || "–"]]));
+      }
+      $("#CAL").replaceChildren(el("h3", "Economic calendar · next 5 days"), d.missed.length ? el("p", `Nasdaq didn't answer for ${d.missed.join(", ")}.`, "dn") : "", t,
+        el("p", "Nasdaq economic calendar; actual figures appear as they're released. Times are New York.", "dim"));
+    } catch (e) { fail("#CAL", e); }
+  },
+  async ECO() {
+    loading("#ECO");
+    try {
+      const d = await get("/api/eco");
+      const t = el("table");
+      t.append(row([["RELEASE", "l"], ["PERIOD"], ["ACTUAL"], ["PRIOR"], ["13M TREND"]], null, "th"));
+      for (const s of d) {
+        const p = s.points, last = p[p.length - 1], prev = p[p.length - 2];
+        if (!last) continue;
+        t.append(row([[s.name, "l"], [last[0]], [num(last[1], 1)], [prev ? num(prev[1], 1) : "–"], [spark(p.map(x => x[1]), 120, 24)]]));
+      }
+      $("#ECO").replaceChildren(el("h3", "US economic releases"), t,
+        el("p", "Source: US Bureau of Labor Statistics. YoY compares to the same month a year earlier; months BLS didn't publish are skipped.", "dim"));
+    } catch (e) { fail("#ECO", e); }
+  },
+  async GC() {
+    try { yieldCurve(await get("/api/yields"), true); } catch (e) { note(e.message); }
+  },
+  MOST: () => movers(mostKind),
+  COMP: () => compare(),
+  PORT() { $("#port-h").scrollIntoView(); $("#pf-add input").focus(); },
+  HELP() {
+    fill("#help", [row([["FUNCTION", "l"], ["WHAT IT DOES", "l"]], null, "th"),
+      ...Object.entries(FUNCS).map(([k, v]) => row([[k, "l"], [v, "l"]], () => run(k))),
+      row([["", "l"], ["", "l"]]),
+      row([["Examples", "l"], ["AAPL <Enter> · MSFT DES · NVDA US EQUITY FA · COMP AAPL MSFT ^GSPC · ESC = back to chart", "l dim"]])]);
+  },
+};
+
+function show(f) {
+  fn = f;
+  document.querySelectorAll("#fkeys button").forEach(b => b.className = b.textContent === f ? "on" : "");
+  for (const k of Object.keys(screens)) { const s = $("#" + k); if (s) s.hidden = k !== f; }
+  screens[f]();
+}
+
+// Command grammar: "<FN> [args]" | "<TICKER> [noise] [FN]" — mirrors how terminal users type
+function run(text) {
+  const t = text.toUpperCase().split(/\s+/).filter(x => x && !NOISE.has(x));
+  if (!t.length) return;
+  let f = "GP", args = [];
+  if (FUNCS[t[0]]) { f = t[0]; args = t.slice(1); }
+  else if (FUNCS[t[t.length - 1]]) { f = t[t.length - 1]; args = t.slice(0, -1); }
+  else args = t;
+  if (args.some(a => !/^[\w.^=\-]{1,15}$/.test(a))) return note(`Bad input: ${text}`);
+  if (f === "COMP") { if (args.length) $("#comp-form [name=s]").value = args.join(" "); }
+  else if (f === "EQS") $("#eqs-form [name=preset]").value = args.join(" ");
+  else if (f === "TOP") { if (["ALL", "WIRE", "TECH", "ECON", "POLICY"].includes(args[0])) topGroup = args[0]; }
+  else if (f === "ERN") { if (/^\d{4}-\d{2}-\d{2}$/.test(args[0] || "")) $("#ern-form [name=d]").value = args[0]; }
+  else if (args[0]) { sym = args[0]; rk = "1D"; syncRanges(); header(); } // every ticker click or typed ticker opens on the 1D chart
+  if (NEEDS_SYM.has(f) || ["COMP", "EQS", "ERN", "TOP"].includes(f) || args.length || f !== fn) show(f); else screens[f]();
+}
+
+async function board(sel, title, groups) {
+  loading(sel);
+  try {
+    const q = Object.fromEntries((await get("/api/quotes?symbols=" + encodeURIComponent(Object.values(groups).flat().join(",")))).map(x => [x.symbol, x]));
+    const t = el("table");
+    for (const [region, syms] of Object.entries(groups)) {
+      t.append(row([[region, "l"], ["LAST"], ["CHG %"], ["CCY"]], null, "th"));
+      for (const s of syms) {
+        const x = q[s];
+        t.append(!x || x.error ? row([[s, "l"], ["n/a", "dn"], [""], [""]])
+          : row([[x.name === s ? s : `${x.name}`, "l"], [num(x.price)], [`${num(x.pct)}%`, dir(x.pct)], [x.currency || ""]], () => run(`${s} GP`)));
+      }
+    }
+    $(sel).replaceChildren(el("h3", title), t);
+  } catch (e) { fail(sel, e); }
+}
+
+async function loadOptions(date) {
+  loading("#OMON");
+  const url = d => `/api/options?symbol=${encodeURIComponent(sym)}${d ? "&date=" + d : ""}`;
+  try {
+    let d = await get(url(date));
+    const exps = d.expirations.filter(e => e * 1000 > Date.now() - 864e5);
+    if (!date && exps.length && !exps.includes(d.date)) d = await get(url(exps[0])); // Yahoo's default expiry can already be past
+    const bar = el("div", null, "dim"); bar.id = "opt-exp";
+    for (const e of exps.slice(0, 14)) { const b = el("button", new Date(e * 1000).toISOString().slice(5, 10), e === d.date ? "on" : ""); b.onclick = () => loadOptions(e); bar.append(b, " "); }
+    const strikes = [...new Set([...d.calls, ...d.puts].map(x => x.strike))].sort((a, b) => a - b);
+    const atm = strikes.findIndex(k => k >= d.price), i0 = Math.max(0, (atm < 0 ? strikes.length : atm) - 12);
+    const C = Object.fromEntries(d.calls.map(x => [x.strike, x])), P = Object.fromEntries(d.puts.map(x => [x.strike, x]));
+    const f = v => v == null ? "–" : num(v), iv = v => v == null || v < 0.001 ? "–" : num(v * 100, 1) + "%", n0 = v => v == null ? "–" : num(v, 0);
+    const side = (o, tag) => [[o ? f(o.bid) : "–", o && o.itm ? "itm" : ""], [o ? f(o.ask) : "–", o && o.itm ? "itm" : ""], [o ? n0(o.volume) : "–", o && o.itm ? "itm" : ""], [o ? n0(o.oi) : "–", o && o.itm ? "itm" : ""], [o ? iv(o.iv) : "–", o && o.itm ? "itm" : ""]];
+    const t = el("table");
+    t.append(row([["C BID", "l"], ["C ASK"], ["C VOL"], ["C OI"], ["C IV"], ["STRIKE"], ["P BID"], ["P ASK"], ["P VOL"], ["P OI"], ["P IV"]], null, "th"),
+      ...strikes.slice(i0, i0 + 25).map(k => row([...side(C[k]).map((c, i) => i ? c : [c[0], "l " + c[1]]), [num(k), "up"], ...side(P[k])])));
+    const vol = l => l.reduce((a, x) => a + (x.volume || 0), 0), cv = vol(d.calls), pv = vol(d.puts);
+    $("#OMON").replaceChildren(el("h3", `${sym} · options · last ${num(d.price)}`), bar,
+      el("p", `Expiry ${d.date ? new Date(d.date * 1000).toISOString().slice(0, 10) : "–"} · call vol ${num(cv, 0)} · put vol ${num(pv, 0)} · put/call ${cv ? num(pv / cv, 2) : "–"} · shaded = in the money`, "dim"), t);
+  } catch (e) { fail("#OMON", e); }
+}
+
+// ---------- news: TOP screen + headline panel (titles and links only; each opens the publisher's page) ----------
+let topGroup = "ALL", topItems = [];
+const ago = t => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return !t ? "" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : new Date(t * 1000).toISOString().slice(5, 10); };
+const headline = i => { const a = el("a", i.title); a.href = i.url; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }; // fetch() already guarantees http(s)
+function syncRanges() { document.querySelectorAll("#ranges button").forEach(x => x.className = x.textContent === rk ? "on" : ""); }
+function newsRows(items) {
+  return items.map(i => {
+    const d = el("div", null, "nl"), h = el("span");
+    h.append(headline(i));
+    if (i.time && Date.now() / 1000 - i.time < 900) h.append(el("span", "NEW", "fresh")); // under 15 minutes old
+    d.append(el("span", ago(i.time), "dim"), el("span", i.source, "src"), h);
+    return d;
+  });
+}
+function renderTop() {
+  const q = $("#top-form [name=q]").value.trim().toLowerCase();
+  const rows = topItems.filter(i => !q || i.title.toLowerCase().includes(q) || i.source.toLowerCase().includes(q));
+  $("#top-out").replaceChildren(...(rows.length ? newsRows(rows) : [el("span", q ? "No headlines match." : "No headlines.", "dim")]));
+}
+async function loadTop(quiet) {
+  document.querySelectorAll("#top-groups button").forEach(b => b.className = b.textContent === topGroup ? "on" : "");
+  if (!quiet) loading("#top-out");
+  try {
+    const d = await get(`/api/news?group=${topGroup}`);
+    topItems = d.items; renderTop();
+    $("#top-out").prepend(el("p", `${d.sources} of ${d.of} feeds answered${d.missed.length ? ` · no answer from ${d.missed.join(", ")}` : ""} · ${d.items.length} headlines, newest first`, d.missed.length ? "dn" : "dim"));
+  } catch (e) { if (!quiet) fail("#top-out", e); }
+}
+$("#top-groups").replaceChildren(...["ALL", "WIRE", "TECH", "ECON", "POLICY"].map(g => { const b = el("button", g); b.onclick = () => { topGroup = g; loadTop(); }; return b; }), el("span", "  ALL markets · WIRE breaking & press releases · TECH · ECON · POLICY central banks — headlines link to the publishers", "dim"));
+$("#top-form").onsubmit = e => { e.preventDefault(); renderTop(); };
+$("#top-form [name=q]").oninput = renderTop;
+$("#news-more").onclick = e => { e.preventDefault(); run("TOP"); };
+async function sideNews() {
+  const d = await get("/api/news?group=ALL");
+  $("#topnews").replaceChildren(...d.items.slice(0, 10).map(i => { const r = el("div", null, "nrow"), meta = el("span", `${ago(i.time)} · ${i.source}`, "dim"); r.append(meta, i.time && Date.now() / 1000 - i.time < 900 ? el("span", "NEW", "fresh") : "", el("br"), headline(i)); return r; }));
+}
+
+const ernShift = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+async function loadErn(day) {
+  const input = $("#ern-form [name=d]");
+  if (day) input.value = day;
+  const q = input.value ? `?date=${input.value}` : "";
+  loading("#ern-out");
+  try {
+    const d = await get(`/api/ern${q}`);
+    input.value = d.date;
+    const t = el("table");
+    t.append(row([["TIME", "l"], ["SYMBOL", "l"], ["COMPANY", "l"], ["EPS"], ["CONSENSUS"], ["SURPRISE %"], ["MKT CAP"], ["QUARTER", "l"], ["# EST"]], null, "th"),
+      ...d.rows.map(r => row([[r.time, "l dim"], [r.symbol, "l"], [r.name, "l"], [num(r.eps)], [num(r.forecast)],
+        [r.surprise == null ? "–" : num(r.surprise) + "%", r.surprise == null ? "" : dir(r.surprise)], [big(r.marketCap)], [r.quarter || "–", "l"], [num(r.estimates, 0)]], () => run(`${r.symbol} EE`))));
+    $("#ern-out").replaceChildren(el("p", `${d.count} reports on ${d.date}${d.count > d.rows.length ? ` (largest ${d.rows.length} shown)` : ""} · BMO before open · AMC after close · click a row for estimates`, "dim"), t);
+  } catch (e) { fail("#ern-out", e); }
+}
+$("#ern-form").onsubmit = e => { e.preventDefault(); loadErn(); };
+$("#ern-form [name=d]").onchange = () => loadErn();
+$("#ern-prev").onclick = () => loadErn(ernShift($("#ern-form [name=d]").value || new Date().toISOString().slice(0, 10), -1));
+$("#ern-next").onclick = () => loadErn(ernShift($("#ern-form [name=d]").value || new Date().toISOString().slice(0, 10), 1));
+
+let eqsReady = false;
+async function runEqs() {
+  const f = new FormData($("#eqs-form")), q = new URLSearchParams();
+  for (const [k, v] of f) if (String(v).trim()) q.set(k, String(v).trim());
+  loading("#eqs-out");
+  try {
+    const d = await get(`/api/eqs?${q}`);
+    if (!eqsReady) { // fill the drop-downs once, from the full universe
+      for (const [name, list] of [["sector", d.sectors], ["country", d.countries]]) {
+        const sel = $(`#eqs-form [name=${name}]`);
+        for (const x of list) { const o = el("option", `${x.name} (${num(x.n, 0)})`); o.value = x.name; sel.append(o); }
+      }
+      eqsReady = true;
+    }
+    const t = el("table");
+    t.append(row([["TICKER", "l"], ["NAME", "l"], ["PRICE"], ["CHG %"], ["VOLUME"], ["MKT CAP"], ["SECTOR", "l"]], null, "th"),
+      ...d.rows.map(r => row([[r.ticker, "l"], [r.name.replace(/ (Common Stock|Class [A-Z].*|Ordinary Shares.*)$/i, ""), "l"], [num(r.price)], [r.changePct == null ? "–" : num(r.changePct) + "%", r.changePct == null ? "" : dir(r.changePct)],
+        [big(r.volume)], [big(r.marketCap)], [r.sector || "–", "l dim"]], () => run(`${r.ticker} DES`))));
+    $("#eqs-out").replaceChildren(el("p", `${num(d.total, 0)} of ${num(d.universe, 0)} US-listed stocks match${d.total > d.rows.length ? ` · top ${d.rows.length} shown` : ""} · prices as of the last close (Nasdaq screener) · click a row for its overview`, "dim"), t);
+  } catch (e) { fail("#eqs-out", e); }
+}
+$("#eqs-form").onsubmit = e => { e.preventDefault(); runEqs(); };
+
+async function runBacktest() {
+  const f = new FormData($("#bt-form"));
+  $("#bt-stats").textContent = "Running…";
+  try {
+    const d = await get(`/api/backtest?symbol=${encodeURIComponent(sym)}&fast=${f.get("fast")}&slow=${f.get("slow")}`);
+    btStrat.setData(d.strategy); btHold.setData(d.hold); btChart.timeScale().fitContent();
+    $("#bt-stats").replaceChildren(
+      `${sym} · strategy `, el("span", `${num(d.strategy_return)}%`, dir(d.strategy_return)),
+      ` vs buy & hold `, el("span", `${num(d.hold_return)}%`, dir(d.hold_return)),
+      ` · max DD ${num(d.max_drawdown)}% · ${d.trades} trades · no costs`);
+  } catch (e) { $("#bt-stats").replaceChildren(el("span", e.message, "dn")); }
+}
+$("#bt-form").onsubmit = e => { e.preventDefault(); runBacktest(); };
+
+async function compare() {
+  const input = $("#comp-form [name=s]");
+  if (!input.value.trim()) input.value = `${sym} ^GSPC`;
+  const syms = [...new Set(input.value.toUpperCase().split(/[\s,]+/).filter(Boolean))].slice(0, COLORS.length);
+  compSeries.forEach(s => compChart.removeSeries(s)); compSeries = [];
+  const legend = $("#comp-legend"); legend.replaceChildren(el("span", "Loading…", "dim"));
+  const res = await Promise.allSettled(syms.map(s => get(`/api/chart?symbol=${encodeURIComponent(s)}&range=1y&interval=1d`)));
+  legend.replaceChildren();
+  res.forEach((r, i) => {
+    if (r.status === "rejected") return legend.append(el("span", `${syms[i]}: ${r.reason.message}  `, "dn"));
+    const c = r.value.candles; if (!c.length) return;
+    const s = compChart.addLineSeries({color: COLORS[i], lineWidth: 2, title: syms[i], priceFormat: {type: "percent"}});
+    s.setData(c.map(x => ({time: x.time, value: x.close}))); compSeries.push(s);
+    const chg = (c[c.length - 1].close / c[0].close - 1) * 100, sp = el("span", `■ ${syms[i]} ${num(chg)}%   `);
+    sp.style.color = COLORS[i]; legend.append(sp);
+  });
+  compChart.timeScale().fitContent();
+}
+$("#comp-form").onsubmit = e => { e.preventDefault(); compare(); };
+
+let mostKind = "most_actives";
+$("#most-tabs").replaceChildren(...[["most_actives", "MOST ACTIVE"], ["day_gainers", "GAINERS"], ["day_losers", "LOSERS"]].map(([k, label]) => {
+  const b = el("button", label, k === mostKind ? "on" : "");
+  b.onclick = () => { mostKind = k; document.querySelectorAll("#most-tabs button").forEach(x => x.className = x === b ? "on" : ""); movers(k); };
+  return b;
+}));
+async function movers(kind) {
+  $("#most").replaceChildren(row([["Loading…", "dim"]]));
+  try {
+    const d = await get(`/api/movers?type=${kind}`);
+    fill("#most", [row([["TICKER", "l"], ["NAME", "l"], ["LAST"], ["CHG %"], ["VOLUME"], ["MKT CAP"]], null, "th"),
+      ...d.map(x => row([[x.symbol, "l"], [x.name, "l"], [num(x.price)], [`${num(x.pct)}%`, dir(x.pct)], [big(x.volume)], [big(x.cap)]], () => run(`${x.symbol} DES`)))]);
+  } catch (e) { $("#most").replaceChildren(row([[e.message, "dn"]])); }
+}
+
+// ---------- side panels ----------
+async function portfolio() {
+  const pf = store.get();
+  if (!pf.length) { fill("#pf", []); $("#pf-total").textContent = ""; return; }
+  const q = await get("/api/quotes?symbols=" + encodeURIComponent([...new Set(pf.map(p => p.s))].join(",")));
+  const px = Object.fromEntries(q.filter(x => !x.error).map(x => [x.symbol, x.price]));
+  let val = 0, cost = 0;
+  fill("#pf", [row([["SYM"], ["QTY"], ["VALUE"], ["P&L"], [""]], null, "th"), ...pf.map((p, i) => {
+    const v = px[p.s] == null ? null : px[p.s] * p.q, pl = v == null ? null : v - p.c * p.q;
+    if (v != null) { val += v; cost += p.c * p.q; }
+    const x = el("button", "×"); x.setAttribute("aria-label", `Remove ${p.s}`);
+    x.onclick = e => { e.stopPropagation(); pf.splice(i, 1); store.set(pf); portfolio(); };
+    return row([[p.s], [num(p.q, 0)], [big(v)], [big(pl), dir(pl)], [x]], () => run(`${p.s} GP`));
+  })]);
+  $("#pf-total").replaceChildren(`Total ${big(val)} · P&L `, el("span", `${big(val - cost)} (${num(cost ? (val / cost - 1) * 100 : 0)}%)`, dir(val - cost)));
+}
+$("#pf-add").onsubmit = e => {
+  e.preventDefault();
+  const f = new FormData(e.target), s = f.get("s").trim().toUpperCase();
+  if (!/^[\w.^=\-]{1,15}$/.test(s)) return note("Bad symbol");
+  store.set([...store.get(), {s, q: +f.get("q"), c: +f.get("c")}]); e.target.reset(); portfolio(); subscribe();
+};
+
+function yieldCurve(d, full) {
+  $("#yc-date").textContent = d.date;
+  $("#yc").replaceChildren(spark(d.values, 280, 90).firstChild);
+  fill("#yields", [0, 3, 7, 9, 11, d.values.length - 1].filter(i => i < d.values.length).map(i => row([[d.tenors[i]], [num(d.values[i]) + "%"]])));
+  if (full) {
+    $("#gc-date").textContent = d.date;
+    $("#gc-svg").replaceChildren(spark(d.values, 560, 160).firstChild);
+    const s2 = d.values[d.tenors.indexOf("2 Yr")], s10 = d.values[d.tenors.indexOf("10 Yr")], s3m = d.values[d.tenors.indexOf("3 Mo")];
+    fill("#gc-table", [row([["TENOR", "l"], ["YIELD %"]], null, "th"), ...d.tenors.map((t, i) => row([[t, "l"], [num(d.values[i])]])),
+      row([["2s10s spread (bp)", "l"], [num((s10 - s2) * 100, 0), dir(s10 - s2)]]),
+      row([["3m10y spread (bp)", "l"], [num((s10 - s3m) * 100, 0), dir(s10 - s3m)]])]);
+  }
+}
+
+async function side() {
+  const jobs = [
+    get("/api/quotes?symbols=" + encodeURIComponent(WATCH.join(","))).then(q => {
+      wl = {};
+      fill("#watch", q.map(x => {
+        if (x.error) return row([[x.symbol], ["n/a", "dn"]]);
+        const ext = x.ext_price != null, px = ext ? x.ext_price : x.price, pct = ext ? x.ext_pct : x.pct;
+        const r = row([[x.symbol], [num(px)], [num(pct) + "%", dir(pct)], [ext ? x.ext_session.toUpperCase() : "", "dim"]], () => run(`${x.symbol} GP`));
+        r.children[1].dataset.v = px; wl[x.symbol] = r.children;
+        prevClose[x.symbol] = x.prev; lastClose[x.symbol] = x.price;
+        return r;
+      }));
+      for (const s of WATCH) if (ticks[s]) onTick(ticks[s]); // stream is fresher than the 30s poll
+    }),
+    get("/api/fx").then(f => fill("#fx", Object.entries(f.rates).map(([k, v]) => row([[k], [num(v, 4)]])))),
+    get("/api/yields").then(d => yieldCurve(d, fn === "GC")),
+    portfolio(),
+    sideNews(),
+  ];
+  (await Promise.allSettled(jobs)).forEach(r => r.status === "rejected" && note(r.reason.message));
+}
+
+// ---------- live stream (Yahoo streamer, unofficial): ticks update watchlist, header and the 1D chart ----------
+function flash(td, v) {
+  const prev = +td.dataset.v; td.textContent = num(v); td.dataset.v = v;
+  if (prev && v !== prev) { td.classList.remove("fu", "fd"); void td.offsetWidth; td.classList.add(v > prev ? "fu" : "fd"); }
+}
+function showLive(t) {
+  const live = $("#live"); if (!live) return;
+  if (t.marketHours === 1) { live.hidden = true; return flash($("#px-last"), t.price); }
+  live.hidden = false;
+  live.replaceChildren(`${MARKET_HOURS[t.marketHours] || "EXT"} `, el("b", num(t.price)), " ",
+    el("span", `${num(t.changePercent)}%`, dir(t.changePercent)), ` ${t.time ? new Date(t.time).toLocaleTimeString() : ""}`);
+}
+function tickChart(t) {
+  if (rk !== "1D" || !lastBar || !t.time) return;
+  const sec = Math.floor(t.time / 60000) * 60;
+  if (sec < lastBar.time) return;
+  lastBar = sec === lastBar.time ? {...lastBar, high: Math.max(lastBar.high, t.price), low: Math.min(lastBar.low, t.price), close: t.price}
+    : {time: sec, open: t.price, high: t.price, low: t.price, close: t.price};
+  series.update(lastBar);
+}
+function onTick(t) {
+  if (!t.id || t.price == null) return;
+  if (t.src === "yahoo" && Date.now() - (iex[t.id] || 0) < 15000) return; // IEX trade is fresher; avoid flicker between feeds
+  ticks[t.id] = t; lastTickAt = Date.now();
+  const c = wl[t.id];
+  if (c) { flash(c[1], t.price); if (t.changePercent != null) { c[2].textContent = num(t.changePercent) + "%"; c[2].className = dir(t.changePercent); } c[3].textContent = t.marketHours === 1 ? "" : MARKET_HOURS[t.marketHours] || ""; }
+  if (t.id === sym) { showLive(t); tickChart(t); }
+}
+let ws, wanted = new Set(), backoff = 1000;
+function connect() {
+  ws = new WebSocket("wss://streamer.finance.yahoo.com/?version=2");
+  ws.onopen = () => { backoff = 1000; ws.send(JSON.stringify({subscribe: [...wanted]})); };
+  ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === "pricing") onTick({...decodePricing(m.message), src: "yahoo"}); } catch {} };
+  ws.onclose = () => setTimeout(connect, backoff = Math.min(backoff * 2, 30000));
+}
+// Alpaca IEX via the local relay (keys stay server-side). Free plan: 30 symbols, US tickers only.
+function alpacaConnect() {
+  if (!alpacaOn) return;
+  const syms = [...new Set([sym, ...WATCH, ...store.get().map(p => p.s)])].filter(s => /^[A-Z]{1,5}$/.test(s)).slice(0, 30);
+  const key = syms.join(",");
+  if (key === esKey && es) return;
+  esKey = key; if (es) es.close();
+  es = new EventSource(`http://${location.hostname}:8766/stream?symbols=${key}`);
+  es.addEventListener("status", e => { alpacaStatus = JSON.parse(e.data).status; });
+  es.addEventListener("trade", e => {
+    const t = JSON.parse(e.data), mh = sessionOf(t.time), base = mh === 1 ? prevClose[t.id] : lastClose[t.id];
+    iex[t.id] = Date.now();
+    onTick({id: t.id, price: t.price, time: t.time, marketHours: mh, changePercent: base ? (t.price / base - 1) * 100 : null, src: "iex"});
+  });
+  es.onerror = () => { alpacaStatus = "relay unreachable"; };
+}
+get("/api/config").then(c => { alpacaOn = c.alpaca; alpacaStatus = c.alpaca ? "connecting" : "off"; alpacaConnect(); }).catch(() => {});
+function subscribe() {
+  alpacaConnect();
+  const add = [...new Set([...WATCH, sym, ...store.get().map(p => p.s)])].filter(s => !wanted.has(s));
+  add.forEach(s => wanted.add(s));
+  if (add.length && ws && ws.readyState === 1) ws.send(JSON.stringify({subscribe: add}));
+}
+setInterval(() => {
+  const on = Date.now() - lastTickAt < 60000, f = $("#feed");
+  f.textContent = (on ? "● LIVE" : ws && ws.readyState === 1 ? "● CONNECTED · waiting for trades" : "○ DELAYED (reconnecting)")
+    + (alpacaOn ? ` · IEX ${alpacaStatus}` : "");
+  f.className = on ? "up" : "dim";
+}, 1000);
+
+// ---------- command line, search, keys ----------
+let timer;
+const cmd = $("#cmd"), sug = $("#suggest");
+cmd.addEventListener("input", () => {
+  clearTimeout(timer);
+  const q = cmd.value.trim();
+  if (q.length < 2 || FUNCS[q.toUpperCase().split(/\s+/)[0]] || /\s/.test(q)) return sug.hidden = true; // only search a bare name
+  timer = setTimeout(async () => {
+    try {
+      const hits = (await get(`/api/search?q=${encodeURIComponent(q)}`)).quotes;
+      if (cmd.value.trim() !== q) return; // user already submitted or kept typing
+      sug.replaceChildren(...hits.map(h => { const li = el("li", `${h.symbol}  ${h.name} · ${h.type || ""} ${h.exch || ""}`); li.setAttribute("role", "option"); li.onclick = () => submit(h.symbol); return li; }));
+      sug.hidden = !hits.length;
+    } catch (err) { note(err.message); }
+  }, 300);
+});
+function submit(text) { clearTimeout(timer); cmd.value = ""; sug.hidden = true; run(text); }
+cmd.addEventListener("keydown", e => {
+  if (e.key === "Enter" && cmd.value.trim()) submit(cmd.value.trim());
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { sug.hidden = true; cmd.value = ""; return show("GP"); }
+  const typing = e.target.closest("input,textarea,select");
+  if (!typing && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) cmd.focus(); // type anywhere, like a terminal
+});
+document.addEventListener("click", e => { if (!e.target.closest(".box")) sug.hidden = true; });
+
+$("#fkeys").replaceChildren(...Object.keys(FUNCS).map(k => { const b = el("button", k, k === fn ? "on" : ""); b.title = FUNCS[k]; b.onclick = () => run(k); return b; }));
+$("#ranges").replaceChildren(...Object.keys(RANGES).map(k => {
+  const b = el("button", k, k === rk ? "on" : "");
+  b.onclick = () => { rk = k; syncRanges(); header(); };
+  return b;
+}));
+setInterval(() => $("#clock").textContent = new Date().toLocaleString(), 1000);
+
+subscribe(); connect(); header(); side(); show("GP");
+setInterval(() => { header(); side(); if (["TOP", "CN", "WN"].includes(fn)) screens[fn](true); }, 30000); // the open news screen refreshes quietly, like the side panel
+</script>
+</body>
+</html>
