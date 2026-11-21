@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import zlib from "node:zlib";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -154,7 +155,12 @@ function main() {
   process.on("SIGTERM", bye); process.on("SIGINT", bye); // a clean stop keeps the latest table
 
   http.createServer((req, res) => {
-    const u = new URL(req.url, "http://x"), send = (code, body) => { res.writeHead(code, {"Content-Type": "application/json"}); res.end(JSON.stringify(body)); };
+    const u = new URL(req.url, "http://x");
+    const send = (code, body) => { // big ship lists are sent gzipped to callers that ask: about 5x smaller over a home connection
+      const buf = Buffer.from(JSON.stringify(body)), gz = buf.length > 1024 && /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+      res.writeHead(code, {"Content-Type": "application/json", Vary: "Accept-Encoding", ...(gz && {"Content-Encoding": "gzip"})});
+      res.end(gz ? zlib.gzipSync(buf, {level: 5}) : buf);
+    };
     if (u.pathname === "/healthz") return send(200, {ok: true}); // for the host's health check: no data
     if (u.pathname !== "/status" && u.pathname !== "/vessels") return send(404, {error: "not found"});
     // A tunnel delivers requests from this same machine, so "local" proves nothing. Anything that came through a proxy needs a token configured.

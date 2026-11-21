@@ -1026,15 +1026,20 @@ def vessel_matches(v, bbox, q):
     return not bbox or (bbox[0] <= v["lon"] <= bbox[2] and bbox[1] <= v["lat"] <= bbox[3])
 
 
+def decode_json_body(raw, encoding):
+    """urllib doesn't unzip for us; the relay gzips big answers when asked."""
+    return json.loads(gzip.decompress(raw) if encoding == "gzip" else raw)
+
+
 def global_vessels(bbox, q):
     """(rows, info) from the AISStream relay, or (None, reason) when it isn't running or has nothing yet."""
     if not AIS:
         return None, None
     try:
         params = urllib.parse.urlencode({k: v for k, v in (("bbox", ",".join(map(str, bbox)) if bbox else ""), ("q", q or ""), ("limit", VESSEL_LIMIT)) if v})
-        req = urllib.request.Request(f"{AIS_RELAY}/vessels?{params}", headers={"Accept": "application/json", **({"Authorization": "Bearer " + AIS_RELAY_TOKEN} if AIS_RELAY_TOKEN else {})})
-        with urllib.request.urlopen(req, timeout=8 if AIS_RELAY_REMOTE else 5) as r:
-            d = json.load(r)
+        req = urllib.request.Request(f"{AIS_RELAY}/vessels?{params}", headers={"Accept": "application/json", "Accept-Encoding": "gzip", **({"Authorization": "Bearer " + AIS_RELAY_TOKEN} if AIS_RELAY_TOKEN else {})})
+        with urllib.request.urlopen(req, timeout=15 if AIS_RELAY_REMOTE else 5) as r:  # remote: the relay is on a home connection behind a tunnel
+            d = decode_json_body(r.read(), r.headers.get("Content-Encoding"))
     except urllib.error.HTTPError as e:
         return None, "The global AIS relay refused our token (check AIS_RELAY_TOKEN)" if e.code in (401, 403) else f"The global AIS relay answered with an error ({e.code})"
     except Exception:
@@ -1476,6 +1481,7 @@ if __name__ == "__main__":
     assert len(mv) == 2 and a["name"] == "NORDIC STAR" and a["category"] == "Tanker" and a["flag"] == "Finland" and a["draught"] == 9.2, a
     assert a["cog"] is None and a["heading"] is None and a["sog"] == 12.3 and a["length"] == 180 and a["beam"] == 30 and a["age"] == 10, a
     assert mv[1]["flag"] is None and mv[1]["category"] == "Other" and mv[1]["name"] is None
+    assert decode_json_body(gzip.compress(b'{"a": [1, 2]}'), "gzip") == {"a": [1, 2]} and decode_json_body(b'{"a": 1}', None) == {"a": 1}  # gzipped and plain relay answers
     # ---- hosted relay settings ----
     assert AIS_RELAY_REMOTE == "" or AIS_RELAY_REMOTE.startswith("https://") or AIS_RELAY_REMOTE.startswith("http://127.0.0.1"), "AIS_RELAY_URL must be https (or loopback)"
     # ---- global vessel feed: normalizing relay rows, merging feeds, queries ----

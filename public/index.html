@@ -940,7 +940,7 @@ function nearestShip(pt, max) {
 function initShipMap() {
   if (!window.L) { $("#ship-status").textContent = "The map library didn't load; check your connection and reload."; return false; }
   defineShipCanvas();
-  shipMap = L.map("shipmap", {preferCanvas: true, worldCopyJump: true, minZoom: 2}).setView(aisOn ? [28, 35] : [60.1, 24.6], aisOn ? 3 : 6); // worldwide when the global feed is on, Baltic otherwise
+  shipMap = L.map("shipmap", {preferCanvas: true, worldCopyJump: true, minZoom: 2}).setView(aisOn ? [31.5, 34] : [60.1, 24.6], aisOn ? 5 : 6); // East Med + Suez + northern Red Sea with the global feed: real traffic but a small, fast first load (the Gulf has no receivers, so it would open empty); Baltic otherwise
   // Esri dark gray canvas: keyless (CARTO's free dark tiles now need an API key). Base + a separate place-name layer.
   const esri = name => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}/MapServer/tile/{z}/{y}/{x}`;
   L.tileLayer(esri("World_Dark_Gray_Base"), {maxZoom: 16,
@@ -1125,8 +1125,12 @@ async function loadMeast() {
 function shipUrl() {
   const q = $("#ship-q").value.trim();
   if (q) return `/api/vessels?q=${encodeURIComponent(q)}`;
-  const b = shipMap.getBounds().pad(0.15), c = x => Math.max(-180, Math.min(180, x));
-  return `/api/vessels?bbox=${[c(b.getWest()), Math.max(-90, b.getSouth()), c(b.getEast()), Math.min(90, b.getNorth())].map(x => x.toFixed(3)).join(",")}`;
+  const b = shipMap.getBounds().pad(0.15), z = shipMap.getZoom();
+  // Snap outward to a grid that gets finer as you zoom in: nearby views then share one URL, so the host's cache answers instead of
+  // pulling thousands of ships from the relay again. Pan a little and nothing is re-fetched.
+  const g = z >= 9 ? 0.25 : z >= 7 ? 0.5 : z >= 5 ? 1 : z >= 3 ? 2 : 5;
+  const lo = (x, lim) => Math.max(-lim, Math.floor(x / g) * g), hi = (x, lim) => Math.min(lim, Math.ceil(x / g) * g);
+  return `/api/vessels?bbox=${[lo(b.getWest(), 180), lo(b.getSouth(), 90), hi(b.getEast(), 180), hi(b.getNorth(), 90)].join(",")}`;
 }
 async function loadShips(quiet) {
   if (!shipMap && !initShipMap()) return;
