@@ -224,7 +224,7 @@ const CMDT = {"ENERGY": ["CL=F","BZ=F","NG=F","RB=F","HO=F"], "METALS": ["GC=F",
   "SOFTS": ["KC=F","SB=F","CC=F","CT=F"], "LIVESTOCK": ["LE=F","HE=F"]};
 const NOISE = new Set(["US", "EQUITY", "EQ", "INDEX", "CURNCY", "COMDTY", "GO", "<GO>"]); // tolerate typed yellow-key suffixes
 const COLORS = ["#ffb000", "#4fc3f7", "#2ecc71", "#ff5c5c", "#ce93d8", "#ffffff"];
-let sym = "AAPL", rk = "1D", fn = "GP", lastBar = null, wl = {}, ticks = {}, lastTickAt = 0;
+let sym = "VOO", rk = "1D", fn = "GP", lastBar = null, wl = {}, ticks = {}, lastTickAt = 0;
 let aisOn = false, alpacaOn = false, alpacaStatus = "off", es, esKey = "", iex = {}, prevClose = {}, lastClose = {}; // iex[sym] = ms of last IEX trade
 
 const get = async u => { const r = await fetch(u), d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; };
