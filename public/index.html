@@ -45,7 +45,10 @@ tr.click{cursor:pointer}tr.click:hover{background:#1a1400}
 form{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
 form input{width:70px}
 #GP,#BTST,#COMP{display:grid;grid-template-rows:auto auto 1fr}
-.chart{min-height:280px}
+#center{display:flex;flex-direction:column}#center>div:nth-child(2){flex:1;min-height:0}#GP{height:100%}
+.chart{min-height:280px}#chart{display:flex;flex-direction:column}#cmain{flex:1;min-height:0}#cvol{flex:0 0 26%;min-height:100px;position:relative;border-top:1px solid var(--line)}#cvol>div:first-child{position:absolute;inset:0}
+#ctype{display:flex;gap:4px;margin:2px 0}#ctype button.on{background:var(--fg);color:#000}
+#vol-legend{position:absolute;left:8px;top:4px;z-index:3;pointer-events:none;font-size:11px;color:#fff;background:#000c;border:1px solid var(--dim);padding:0 6px}
 svg{width:100%;height:90px}svg.spark{width:120px;height:24px;vertical-align:middle}
 #help td:first-child{width:180px}
 @keyframes fu{from{background:#1e5a2e}}@keyframes fd{from{background:#6a1e1e}}.fu{animation:fu 1s}.fd{animation:fd 1s}
@@ -108,7 +111,7 @@ footer{padding:4px 16px;border-top:1px solid var(--line);color:var(--dim);font-s
   <section id="center">
     <div id="px"></div>
     <div>
-      <div id="GP" class="screen"><div id="ranges"></div><div></div><div id="chart" class="chart"></div></div>
+      <div id="GP" class="screen"><div id="ranges"></div><div id="ctype"></div><div id="chart" class="chart"><div id="cmain"></div><div id="cvol"><div id="cvolbox"></div><div id="vol-legend"></div></div></div></div>
       <div id="DES" class="screen" hidden></div>
       <div id="FA" class="screen" hidden></div>
       <div id="CN" class="screen" hidden><div id="news"></div></div>
@@ -264,16 +267,54 @@ const store = { // per-browser convenience only
   set: v => { try { localStorage.setItem("pf", JSON.stringify(v)); } catch {} },
 };
 
-const theme = {autoSize: true, layout: {background: {color: "#000"}, textColor: "#ffb000"}, grid: {vertLines: {color: "#1a1400"}, horzLines: {color: "#1a1400"}}, timeScale: {timeVisible: true}};
-const chart = LightweightCharts.createChart($("#chart"), theme);
+const theme = {autoSize: true, layout: {background: {color: "#000"}, textColor: "#ffb000"}, grid: {vertLines: {color: "#1a1400"}, horzLines: {color: "#1a1400"}}, timeScale: {timeVisible: true},
+  handleScroll: {mouseWheel: false}, handleScale: {mouseWheel: false}}; // wheel is handled by trackpadZoom below
+// Price chart on top, volume chart underneath (own axis), time axis only at the very bottom; the two share one visible range.
+const axis = {rightPriceScale: {minimumWidth: 70}};
+const chart = LightweightCharts.createChart($("#cmain"), {...theme, ...axis, timeScale: {timeVisible: true, visible: false}});
 const series = chart.addCandlestickSeries({upColor: "#2ecc71", downColor: "#ff5c5c", borderVisible: false, wickUpColor: "#2ecc71", wickDownColor: "#ff5c5c"});
+// Line view (filled area) and the volume strip live in the same chart; volume gets the bottom 20% of the free space.
+const area = chart.addAreaSeries({lineColor: "#8ecbff", topColor: "rgba(40,100,170,.55)", bottomColor: "rgba(10,30,60,.05)", lineWidth: 2, visible: false});
+const volChart = LightweightCharts.createChart($("#cvolbox"), {...theme, ...axis});
+// Open/close auctions can be 50x a normal bar and would flatten everything else, so the axis tops out just above the typical busy bar (spikes are clipped).
+let volCap = 0;
+const volSeries = volChart.addHistogramSeries({priceFormat: {type: "volume"}, lastValueVisible: false, priceLineVisible: false,
+  autoscaleInfoProvider: () => volCap ? {priceRange: {minValue: 0, maxValue: volCap}} : null});
+let syncing = false;
+for (const [a, b] of [[chart, volChart], [volChart, chart]]) a.timeScale().subscribeVisibleLogicalRangeChange(r => { if (!r || syncing) return; syncing = true; b.timeScale().setVisibleLogicalRange(r); syncing = false; });
+volChart.subscribeCrosshairMove(p => showVol(p.time));
+let ctype = "Candle", volOf = {}, lastVolTime = null, noVol = false;
+const showVol = t => { const v = volOf[t ?? lastVolTime]; $("#vol-legend").textContent = noVol ? "Volume: not sent by this server, restart it" : v == null ? "" : `Volume ${big(v)}`; }; // noVol = an older server that predates volume
+chart.subscribeCrosshairMove(p => showVol(p.time));
+function setCtype(k) {
+  ctype = k; series.applyOptions({visible: k === "Candle"}); area.applyOptions({visible: k === "Line"});
+  document.querySelectorAll("#ctype button").forEach(b => b.className = b.textContent === k ? "on" : "");
+}
+$("#ctype").replaceChildren(...["Candle", "Line"].map(k => { const b = el("button", k); b.onclick = () => setCtype(k); return b; }));
+setCtype(ctype);
 const btChart = LightweightCharts.createChart($("#btchart"), theme);
 const btStrat = btChart.addLineSeries({color: "#ffb000", lineWidth: 2, title: "SMA"});
 const btHold = btChart.addLineSeries({color: "#8a6200", lineWidth: 1, title: "Hold"});
 const compChart = LightweightCharts.createChart($("#compchart"), {...theme, rightPriceScale: {mode: 2}}); // mode 2 = percentage
 let compSeries = [];
 // charts on hidden screens (or before layout settles) fit at width 0; re-fit once they get real size
-for (const [c, sel] of [[chart, "#chart"], [btChart, "#btchart"], [compChart, "#compchart"]])
+// Mac trackpads send pinch (ctrl+wheel) and two-finger swipes as streams of tiny wheel events; the built-in handling mixes pan and zoom and
+// barely moves. So: pinch or vertical swipe zooms around the cursor, sideways swipe pans.
+function trackpadZoom(c, box, count) { // count(): bars in the chart, so zooming/panning stops at the data
+  const put = (from, to) => { const n = count(), span = n ? Math.min(to - from, n + 4) : to - from; if (n) from = Math.min(Math.max(from, 0), n + 4 - span); c.timeScale().setVisibleLogicalRange({from, to: from + span}); };
+  box.addEventListener("wheel", e => {
+    e.preventDefault();
+    const ts = c.timeScale(), r = ts.getVisibleLogicalRange(); if (!r) return;
+    const span = r.to - r.from;
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = e.deltaX * span / box.clientWidth; return put(r.from + d, r.to + d); }
+    const a = ts.coordinateToLogical(e.clientX - box.getBoundingClientRect().left) ?? (r.from + r.to) / 2;
+    const k = Math.min(Math.max(Math.exp(e.deltaY * (e.ctrlKey ? .02 : .006)), .6), 1.6), ns = Math.max(span * k, 5);
+    put(a - (a - r.from) * ns / span, a + (r.to - a) * ns / span);
+  }, {passive: false});
+}
+for (const [c, sel, s] of [[chart, "#cmain", () => series], [volChart, "#cvolbox", () => volSeries], [btChart, "#btchart", () => btStrat], [compChart, "#compchart", () => compSeries[0]]])
+  trackpadZoom(c, $(sel), () => s()?.data().length || 0);
+for (const [c, sel] of [[chart, "#cmain"], [volChart, "#cvolbox"], [btChart, "#btchart"], [compChart, "#compchart"]])
   new ResizeObserver(() => c.timeScale().fitContent()).observe($(sel));
 
 // ---------- header quote ----------
@@ -281,7 +322,11 @@ async function header() {
   const [rng, iv] = RANGES[rk];
   try {
     const d = await get(`/api/chart?symbol=${encodeURIComponent(sym)}&range=${rng}&interval=${iv}`);
-    series.setData(d.candles); chart.timeScale().fitContent();
+    series.setData(d.candles); area.setData(d.candles.map(c => ({time: c.time, value: c.close})));
+    { const v = d.candles.map(c => c.volume || 0).filter(x => x > 0).sort((a, b) => a - b); volCap = v.length ? Math.min(v[v.length - 1], v[Math.floor(v.length * .95)] * 1.6) : 0; }
+    noVol = d.candles.length > 0 && d.candles.every(c => c.volume == null); volOf = Object.fromEntries(d.candles.map(c => [c.time, c.volume || 0])); lastVolTime = d.candles.findLast(c => c.volume)?.time ?? null; showVol(); // latest bar that traded (pre-market bars can be empty)
+    volSeries.setData(d.candles.map(c => ({time: c.time, value: c.volume || 0, color: c.close >= c.open ? "rgba(46,204,113,.8)" : "rgba(255,92,92,.8)"})));
+    chart.timeScale().fitContent();
     lastBar = d.candles[d.candles.length - 1] || null;
     prevClose[d.symbol] = d.prev; lastClose[d.symbol] = d.price;
     const day = await get(`/api/quotes?symbols=${encodeURIComponent(sym)}`).then(q => q[0]).catch(() => ({}));
@@ -830,7 +875,7 @@ function tickChart(t) {
   if (sec < lastBar.time) return;
   lastBar = sec === lastBar.time ? {...lastBar, high: Math.max(lastBar.high, t.price), low: Math.min(lastBar.low, t.price), close: t.price}
     : {time: sec, open: t.price, high: t.price, low: t.price, close: t.price};
-  series.update(lastBar);
+  series.update(lastBar); area.update({time: lastBar.time, value: lastBar.close}); // volume refreshes with the 30 s reload
 }
 function onTick(t) {
   if (!t.id || t.price == null) return;

@@ -43,8 +43,9 @@ def yahoo(symbol, rng, interval):
     res = fetch(url, 15 if interval == "1m" else 30)["chart"]["result"][0]
     m, q = res["meta"], (res.get("indicators", {}).get("quote") or [{}])[0]  # thin tickers can have no bars at all
     step = {"1m": 60, "5m": 300, "15m": 900}.get(interval, 1)  # Yahoo stamps the live bar with the trade time; snap to bar start
-    candles = list({t - t % step: {"time": t - t % step, "open": o, "high": h, "low": l, "close": c}
-                    for t, o, h, l, c in zip(res.get("timestamp") or [], q.get("open") or [], q.get("high") or [], q.get("low") or [], q.get("close") or [])
+    vol = q.get("volume") or []  # may be missing or shorter than the bars; Yahoo uses null for no volume
+    candles = list({t - t % step: {"time": t - t % step, "open": o, "high": h, "low": l, "close": c, "volume": (vol[i] if i < len(vol) else 0) or 0}
+                    for i, (t, o, h, l, c) in enumerate(zip(res.get("timestamp") or [], q.get("open") or [], q.get("high") or [], q.get("low") or [], q.get("close") or []))
                     if None not in (o, h, l, c)}.values())
     price, prev = m["regularMarketPrice"], m.get("chartPreviousClose")
     return {
