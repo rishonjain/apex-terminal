@@ -261,7 +261,13 @@ def summary(symbol, modules, ttl=300):
     """modules must be a constant from this file, never user input."""
     if not SYMBOL.match(symbol):
         raise ValueError("bad symbol")
-    d = yahoo_auth(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(symbol)}?modules={modules}", ttl)["quoteSummary"]
+    try:
+        d = yahoo_auth(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(symbol)}?modules={modules}", ttl)["quoteSummary"]
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        # Yahoo answers 404 when a symbol has no company data at all: ETFs (VOO, SPY), indices, futures, currencies.
+        raise ValueError(f"Yahoo has no data of this kind for {symbol}. That is normal for ETFs, indices, futures, currencies and brand-new listings; try an established stock such as AAPL.")
     if not d.get("result"):
         raise ValueError((d.get("error") or {}).get("description") or "no data for " + symbol)
     return d["result"][0]
