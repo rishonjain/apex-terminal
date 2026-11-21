@@ -285,7 +285,7 @@ const volAvg = volChart.addLineSeries({color: "#fff", lineWidth: 1, lastValueVis
 let syncing = false;
 for (const [a, b] of [[chart, volChart], [volChart, chart]]) a.timeScale().subscribeVisibleLogicalRangeChange(r => { if (!r || syncing) return; syncing = true; b.timeScale().setVisibleLogicalRange(r); syncing = false; });
 volChart.subscribeCrosshairMove(p => showVol(p.time));
-let ctype = "Candle", volOf = {}, lastVolTime = null, noVol = false;
+let shownKey = "", ctype = "Candle", volOf = {}, lastVolTime = null, noVol = false;
 const showVol = t => { const v = volOf[t ?? lastVolTime]; $("#vol-legend").textContent = noVol ? "Volume: not sent by this server, restart it" : v == null ? "" : `Volume ${big(v)}`; }; // noVol = an older server that predates volume
 chart.subscribeCrosshairMove(p => showVol(p.time));
 function setCtype(k) {
@@ -317,19 +317,22 @@ function trackpadZoom(c, box, count) { // count(): bars in the chart, so zooming
 for (const [c, sel, s] of [[chart, "#cmain", () => series], [volChart, "#cvolbox", () => volSeries], [btChart, "#btchart", () => btStrat], [compChart, "#compchart", () => compSeries[0]]])
   trackpadZoom(c, $(sel), () => s()?.data().length || 0);
 for (const [c, sel] of [[chart, "#cmain"], [volChart, "#cvolbox"], [btChart, "#btchart"], [compChart, "#compchart"]])
-  new ResizeObserver(() => c.timeScale().fitContent()).observe($(sel));
+  { let sized = false; new ResizeObserver(() => { const w = $(sel).clientWidth; if (w && !sized) { sized = true; c.timeScale().fitContent(); } }).observe($(sel)); } // fit once when it first gets a real size; never again, so a zoom is kept
+for (const sel of ["#cmain", "#cvolbox", "#btchart", "#compchart"]) $(sel).addEventListener("dblclick", () => { for (const c of [chart, volChart, btChart, compChart]) c.timeScale().fitContent(); }); // double-click = reset zoom
 
 // ---------- header quote ----------
 async function header() {
   const [rng, iv] = RANGES[rk];
   try {
     const d = await get(`/api/chart?symbol=${encodeURIComponent(sym)}&range=${rng}&interval=${iv}`);
+    const chartKey = `${d.symbol}|${rk}`, keep = chartKey === shownKey ? chart.timeScale().getVisibleLogicalRange() : null; // 30 s reloads keep your zoom; a new symbol/range refits
     series.setData(d.candles); area.setData(d.candles.map(c => ({time: c.time, value: c.close})));
     { const v = d.candles.map(c => c.volume || 0).filter(x => x > 0).sort((a, b) => a - b); volCap = v.length ? Math.min(v[v.length - 1], v[Math.floor(v.length * .95)] * 1.6) : 0; }
     noVol = d.candles.length > 0 && d.candles.every(c => c.volume == null); volOf = Object.fromEntries(d.candles.map(c => [c.time, c.volume || 0])); lastVolTime = d.candles.findLast(c => c.volume)?.time ?? null; showVol(); // latest bar that traded (pre-market bars can be empty)
     volSeries.setData(d.candles.map(c => ({time: c.time, value: c.volume || 0})));
     { let sum = 0; volAvg.setData(d.candles.flatMap((c, i) => { sum += c.volume || 0; if (i >= 20) sum -= d.candles[i - 20].volume || 0; return i >= 19 ? [{time: c.time, value: sum / 20}] : []; })); }
-    chart.timeScale().fitContent();
+    if (keep) chart.timeScale().setVisibleLogicalRange(keep); else chart.timeScale().fitContent();
+    shownKey = chartKey;
     lastBar = d.candles[d.candles.length - 1] || null;
     prevClose[d.symbol] = d.prev; lastClose[d.symbol] = d.price;
     const day = await get(`/api/quotes?symbols=${encodeURIComponent(sym)}`).then(q => q[0]).catch(() => ({}));
