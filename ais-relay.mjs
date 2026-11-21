@@ -157,6 +157,9 @@ function main() {
     const u = new URL(req.url, "http://x"), send = (code, body) => { res.writeHead(code, {"Content-Type": "application/json"}); res.end(JSON.stringify(body)); };
     if (u.pathname === "/healthz") return send(200, {ok: true}); // for the host's health check: no data
     if (u.pathname !== "/status" && u.pathname !== "/vessels") return send(404, {error: "not found"});
+    // A tunnel delivers requests from this same machine, so "local" proves nothing. Anything that came through a proxy needs a token configured.
+    const proxied = "cf-connecting-ip" in req.headers || "x-forwarded-for" in req.headers;
+    if (proxied && !TOKEN) return send(403, {error: "set AIS_RELAY_TOKEN before exposing this relay through a tunnel"});
     if (!authorized(req.headers.authorization, TOKEN)) return send(401, {error: "unauthorized"});
     if (u.pathname === "/status") return send(200, {...state, vessels: table.size});
     let bbox = null;
